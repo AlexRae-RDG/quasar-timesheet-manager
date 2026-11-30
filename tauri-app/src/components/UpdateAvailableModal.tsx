@@ -7,6 +7,42 @@ function formatBytes(n: number): string {
   return n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** The update's release notes (latest.json's "notes", written from the
+ * release's release-notes/<tag>.md by the release workflow), shown as a short
+ * list: lines starting "- " or "* " become bullets, anything else a paragraph.
+ * Plain text only -- no markdown beyond that, so a stray symbol can't break
+ * the popup. */
+function ReleaseNotes({ notes }: { notes: string }) {
+  const lines = notes
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const blocks: Array<{ bullets: boolean; lines: string[] }> = [];
+  for (const line of lines) {
+    const bullet = /^[-*]\s+/.test(line);
+    const text = bullet ? line.replace(/^[-*]\s+/, "") : line;
+    const last = blocks[blocks.length - 1];
+    if (last && last.bullets === bullet) last.lines.push(text);
+    else blocks.push({ bullets: bullet, lines: [text] });
+  }
+  return (
+    <div className="update-notes">
+      <strong>What's new</strong>
+      {blocks.map((b, i) =>
+        b.bullets ? (
+          <ul key={i}>
+            {b.lines.map((l, j) => (
+              <li key={j}>{l}</li>
+            ))}
+          </ul>
+        ) : (
+          b.lines.map((l, j) => <p key={`${i}-${j}`}>{l}</p>)
+        ),
+      )}
+    </div>
+  );
+}
+
 /** Shown either right after launch (App.tsx, auto-checked a few seconds
  * in) or from Settings' own "Check for Updates" button -- same modal
  * either way. "Later" remembers this version in localStorage (not the
@@ -42,7 +78,7 @@ export function UpdateAvailableModal({ update, onDismiss }: { update: Update; on
     <div className="modal-backdrop">
       <div className="modal-card update-modal-card">
         <h2>Update available -- v{update.version}</h2>
-        {update.body && <p className="muted update-notes">{update.body}</p>}
+        {update.body?.trim() && <ReleaseNotes notes={update.body} />}
 
         {state.kind === "error" && <p className="status status-error">{state.message}</p>}
 

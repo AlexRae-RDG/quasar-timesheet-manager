@@ -115,7 +115,9 @@ npm run tauri dev
 (via [`tauri-apps/tauri-action`](https://github.com/tauri-apps/tauri-action)) whenever a
 version tag is pushed.
 
-1. Bump the version in all four places, which are kept in sync by hand:
+1. Write `release-notes/v2.9.0.md` (matching the tag): a few plain bullets on what's new.
+   The release workflow uses it as the release description and puts it in the in-app
+   "Update available" popup. Then bump the version in all four places, which are kept in sync by hand:
    `tauri-app/package.json`, `tauri-app/src-tauri/tauri.conf.json`,
    `tauri-app/src-tauri/Cargo.toml` (then run `cargo check` so `Cargo.lock` follows) and
    `tauri-app/src/version.ts`'s `APP_VERSION`. Commit and push `main`.
@@ -128,8 +130,9 @@ version tag is pushed.
 
 3. Watch the **Actions** tab (or `gh run watch`). The macOS job builds one universal
    binary for Intel and Apple Silicon; Windows builds the NSIS `.exe` only. A final
-   `finalize-release-assets` job then writes the release description from the commit
-   history, renames the installers so it's obvious which OS each is for, patches
+   `finalize-release-assets` job then writes the release description (from
+   `release-notes/<tag>.md`, or the commit history if there isn't one) and copies it into
+   `latest.json` for the update popup, renames the installers so it's obvious which OS each is for, patches
    `latest.json` to match, and drops the redundant `.sig` files.
 4. The release is left as a **draft** on purpose, so you can check both installers are
    attached. **Publish it** on GitHub, or run `gh release edit v2.9.0 --draft=false`. The

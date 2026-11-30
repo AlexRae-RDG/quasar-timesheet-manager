@@ -3020,7 +3020,28 @@ textarea {
 }
 
 .update-notes {
-  white-space: pre-wrap;
-  max-height: 200px;
+  max-height: 240px;
   overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.update-notes strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-primary);
+}
+
+.update-notes p {
+  margin: 0 0 6px;
+}
+
+.update-notes ul {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+
+.update-notes li {
+  margin-bottom: 4px;
 }

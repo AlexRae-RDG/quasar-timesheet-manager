@@ -61,6 +61,9 @@ Don't wait to be asked, and say in the summary which of these were updated.
   Delivery" -> stories -> your Sub-tasks, plus your Sub-tasks in TISACC, statuses
   Open / In Progress / Pipeline / Closed / Archive. A status name that doesn't
   exist makes Jira reject the whole search. JQL can't walk two hierarchy levels.
+- **Update popup**: shows `latest.json`'s `notes` (via the updater plugin's `update.body`).
+  Preview it with `?mock=1&onboarded=1&update=1`. The popup only shows notes when the
+  *installed* app has this code, so a release's notes first help people updating from it.
 - **Windows scale**: `<html>` gets a CSS `zoom` of `1/devicePixelRatio`
   (`lib/windowsScale.ts`). Don't use `vh`/`vw` inside the zoomed root; size modals as
   percentages of `.modal-backdrop`.
@@ -71,6 +74,10 @@ Don't wait to be asked, and say in the summary which of these were updated.
 
 ## Releases
 
+0. Write `release-notes/vX.Y.Z.md`: 3-5 plain, user-facing bullets ("- ..."), no developer
+   jargon. The workflow uses it as the Release description **and** as `latest.json`'s
+   `notes`, which is what the in-app "Update available" popup shows people. Without the
+   file it falls back to commit subjects, which read badly in that popup.
 1. Bump the version in `package.json`, `src-tauri/tauri.conf.json`,
    `src-tauri/Cargo.toml` (then `cargo check` to refresh `Cargo.lock`) and
    `src/version.ts`.

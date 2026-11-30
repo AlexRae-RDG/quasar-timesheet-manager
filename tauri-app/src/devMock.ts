@@ -725,6 +725,19 @@ END:VCALENDAR`;
       case "delete_task":
         tasks = tasks.filter((x) => x.id !== args.id);
         return null;
+      // ?update=1 pretends a newer release exists, so the "Update available"
+      // popup (and how it shows the release notes) can be previewed.
+      case "plugin:updater|check":
+        return new URLSearchParams(window.location.search).get("update") === "1"
+          ? {
+              rid: 1,
+              currentVersion: "2.8.0",
+              version: "2.9.0",
+              date: new Date().toISOString(),
+              body: "- Upload by day: tick the days you want to send, or select the whole week in one click.\n- Changed a block after uploading it? It now shows under \"Changed since upload\", and you can update its Jira worklog after confirming.\n- Warnings before you upload a day that goes over your working hours, or that has overlapping blocks.\n- A new FAQ in Settings explains what uploading does and doesn't change in Jira.",
+              rawJson: {},
+            }
+          : null;
       default:
         return null;
     }

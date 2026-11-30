@@ -144,11 +144,23 @@ jobs:
           # "Bump version to x.y.z" is the one commit every release has and
           # says nothing a reader doesn't already know from the tag itself
           # -- filtered out so it doesn't crowd out the notes that do.
-          NOTES=$(git log "$RANGE" --no-merges --pretty=format:'- %s' | grep -v '^- Bump version to ')
+          #
+          # A hand-written release-notes/<tag>.md (plain, user-facing bullets)
+          # wins over the commit subjects, which read as developer notes. The
+          # same text goes into the Release description AND latest.json's
+          # "notes" (patched in below), which is what the in-app "Update
+          # available" popup shows -- so write that file for every release.
+          NOTES_FILE="release-notes/${TAG}.md"
+          if [ -f "$NOTES_FILE" ]; then
+            NOTES=$(cat "$NOTES_FILE")
+          else
+            NOTES=$(git log "$RANGE" --no-merges --pretty=format:'- %s' | grep -v '^- Bump version to ' || true)
+          fi
           if [ -z "$NOTES" ]; then
             NOTES="No notable changes."
           fi
-          gh release edit "$TAG" --repo "$REPO" --notes "$NOTES"
+          printf '%s' "$NOTES" > /tmp/release-notes.txt
+          gh release edit "$TAG" --repo "$REPO" --notes-file /tmp/release-notes.txt
 
       - name: Rename installers for clarity, drop redundant .sig files
         env:
@@ -220,12 +232,19 @@ jobs:
           # download URL by the ORIGINAL filename -- rewrite those to match,
           # or the in-app updater 404s fetching a file that's since been
           # renamed out from under it.
+          #
+          # The same download also fills in latest.json's "notes" (empty out
+          # of tauri-action) with this release's description, so the in-app
+          # update popup can tell people what's in the update.
+          gh release download "$TAG" --repo "$REPO" -p latest.json -O /tmp/latest.json --clobber
           if [ -s "$MAP_FILE" ]; then
             echo "Patching latest.json's embedded URLs to match the renamed files"
-            gh release download "$TAG" --repo "$REPO" -p latest.json -O /tmp/latest.json --clobber
             while IFS=$'\t' read -r old new; do
               old_esc=$(printf '%s' "$old" | sed -e 's/[.[\*^$\/]/\\&/g')
               sed -i "s/\/${old_esc}\"/\/${new}\"/g" /tmp/latest.json
             done <"$MAP_FILE"
-            gh release upload "$TAG" /tmp/latest.json --repo "$REPO" --clobber
           fi
+          echo "Adding the release notes to latest.json"
+          jq --rawfile notes /tmp/release-notes.txt '.notes = $notes' /tmp/latest.json >/tmp/latest.with-notes.json
+          mv /tmp/latest.with-notes.json /tmp/latest.json
+          gh release upload "$TAG" /tmp/latest.json --repo "$REPO" --clobber

@@ -90,6 +90,9 @@ export/import, nothing to migrate by hand.
 - **Daily-hours and overlap warnings**: before uploading, any ticked day
   whose Jira total would exceed that day's working hours (or whose blocks
   overlap) is flagged and needs a confirmation.
+- **What's-new in the update popup**: the "Update available" popup lists what's in
+  the new version (from `release-notes/<tag>.md`, via `latest.json`'s `notes`), so
+  people can see what they're getting before updating.
 - **Settings → FAQ**: answers the common questions about uploading --
   what's overwritten, editing/deleting after upload, partial failures,
   overlaps, daily hours, imports.
