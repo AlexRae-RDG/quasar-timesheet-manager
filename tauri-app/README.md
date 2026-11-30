@@ -15,17 +15,20 @@ export/import, nothing to migrate by hand.
 
 - Feature-complete relative to the Python app, plus some things the Python
   app doesn't have (see "What's new" below).
-- Merged into `main`, currently versioned `2.0.0` (kept in sync by hand
-  across `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
-  and `src/version.ts` — see the comment on `APP_VERSION`).
-- **Release automation now builds this app.** The repo's
-  `.github/workflows/release.yml` builds and packages this Tauri app (not
-  the old Python one, which it built until now) whenever a version tag is
-  pushed — see the top-level README's "Cutting a release" section for the
-  exact steps. Until the first tag's pushed under this workflow, there's
-  still no downloadable build; running it means running it from source
-  (see "For developers" below), or building it locally with
-  `npm run tauri build`.
+- Merged into `main` and released regularly. The current version lives in
+  `src/version.ts` (`APP_VERSION`) and is kept in sync by hand across
+  `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` (plus
+  `Cargo.lock`, which `cargo check` refreshes) -- all four are bumped
+  together on every release.
+- **Release automation builds this app.** The repo's
+  `.github/workflows/release.yml` builds and packages the Mac and Windows
+  installers whenever a version tag (`vX.Y.Z`) is pushed, and publishes
+  the auto-update manifest -- see the top-level README's "Cutting a
+  release" section. The workflow leaves the release as a **draft**; it has
+  to be published (`gh release edit vX.Y.Z --draft=false`) before the
+  in-app updater or the Releases page can see it. Windows users get the
+  in-app update prompt; Mac builds aren't notarized yet, so Mac users
+  download the `.dmg` by hand.
 
 ## What's new (vs. the Python app)
 
@@ -62,6 +65,41 @@ export/import, nothing to migrate by hand.
 - **Guided first-run tour**: a mandatory setup form (name, department,
   Jira connection) followed by a spotlighted walkthrough of every tab,
   rather than a static welcome screen.
+- **Working hours stand out on the calendar**: each day shows solid start
+  and end lines (with time tags) for its own working hours, a quiet tint
+  outside them (diagonal stripes fade in while you hover the grid), a
+  dashed border on any block running outside them, an amber/green day total,
+  a tinted "today" column, and a header tooltip with that day's hours.
+  **Settings → Work Hours → Visible hours** adds extra hours either side
+  (e.g. 08:00 to 18:00 around a 09:00-17:00 day) without ever cutting off
+  working hours or a block.
+- **"No activity" blocks**: a time block with just a description and no Jira
+  key, for time that doesn't belong to a ticket. Never uploaded.
+- **Upload by day, plus a whole-week option**: the Upload window shows a
+  tile per day -- tick the days to send, plan ahead and leave future days
+  unticked. "Select whole week" ticks everything in one click, and
+  **Settings → Jira Cloud Upload** chooses whether the window opens with
+  days up to today or the whole week ticked.
+- **Updating already-uploaded blocks**: edit a block after uploading it and
+  it appears under "Changed since upload" in the Upload window (unticked).
+  Ticking it and confirming overwrites that block's own Jira worklog (the
+  app stores the worklog id and a snapshot at upload). The confirmation shows
+  old -> new, warns if the worklog was also edited or deleted in Jira, and
+  defaults to keeping Jira's version. Blocks uploaded before this existed
+  can't be updated.
+- **Daily-hours and overlap warnings**: before uploading, any ticked day
+  whose Jira total would exceed that day's working hours (or whose blocks
+  overlap) is flagged and needs a confirmation.
+- **Settings → FAQ**: answers the common questions about uploading --
+  what's overwritten, editing/deleting after upload, partial failures,
+  overlaps, daily hours, imports.
+- **Optional features off by default on a fresh install**: Notes, Tasks,
+  Pomodoro and the Timer bar start switched off (existing installs keep
+  what they had); turn them on in Settings → Optional Features.
+- **Accreditation import across many Jira projects**: finds epics named
+  "Accreditation Delivery", their stories, and your Sub-tasks under them,
+  plus your Sub-tasks anywhere in TISACC (statuses Open / In Progress /
+  Pipeline; Closed / Archive show as archived).
 - **Pre-upload Notes validation**: a block with an empty Notes field is
   highlighted red and blocks Upload to Jira until fixed, since Notes become
   the worklog's comment in Jira.
@@ -115,10 +153,13 @@ here stays editable later from **Settings**.
   calendar link (or one pasted on the spot) and lets you review, assign
   each to an Activity, and import the ones you want — see "Import from
   Outlook" below.
-- **Upload to Jira** sends this week's linked, not-yet-uploaded blocks as
-  worklogs — see "Uploading to Jira" below. Blocks missing Notes, or filed
-  under an Archived (Jira-Closed) Activity, block the upload with an
-  explanation until fixed.
+- **Upload to Jira** opens a day-by-day upload window -- see "Uploading to
+  Jira" below. Blocks missing Notes, or filed under an Archived (Jira-Closed)
+  Activity, are shown with the reason and can't be ticked until fixed.
+- Blocks can overlap (they sit side by side); each counts in full in the day
+  totals, the Summary, and the upload.
+- A block with **No activity** (pick it in the Create/Edit picker) is just a
+  time range and a description; it has no Jira key and is never uploaded.
 
 **Timer bar** — shown just below the tabs when enabled (Settings, and
 Timesheet only). Pick an Activity from its dropdown and hit **Start**; hit
@@ -163,8 +204,12 @@ be closed right at 9pm.
 month, with logged-vs-expected tracking; reflects Timesheet entries only
 and refreshes automatically.
 
-**Import from Jira** (Activities tab) — pulls every QDM/TISACC sub-task
-assigned to you straight from Jira's API (needs a saved API token), and
+**Import from Jira** (Activities tab) — pulls the sub-tasks assigned to you
+straight from Jira's API (needs a saved API token). Quality Assurance: your
+QDM sub-tasks (In Progress / Pipeline; Closed shown as archived).
+Accreditation: your Sub-tasks under stories in epics named "Accreditation
+Delivery", plus your Sub-tasks in the TISACC project (Open / In Progress /
+Pipeline; Closed / Archive shown as archived). It then
 groups the results by the internal Project each one probably belongs to
 (guessed from its parent issue's name, editable per row before importing).
 A Closed one you sort into an active Project is reopened in Jira
@@ -181,10 +226,34 @@ time) is skipped automatically so re-importing is always safe.
 
 **Uploading to Jira** — **Settings → Jira Cloud Upload** needs a Site URL,
 Email, and API Token saved and verified first (token stored in this
-machine's OS keychain, never in the database). Once connected, **Upload to
-Jira** on the Timesheet sends every linked, not-yet-uploaded block for the
-shown week as a worklog against its Jira Key, using each block's Notes as
-the worklog comment.
+machine's OS keychain, never in the database). Then **Upload to Jira** on
+the Timesheet opens a window with one tile per day of the shown week:
+
+- Tick the days to send (a tile ticks the whole day; each day's block list
+  expands for per-block control). Days after today are "Planned" and start
+  unticked unless Settings says to start with the whole week. **Select whole
+  week** ticks every ready day.
+- Each ticked block becomes **one new worklog** on its Jira Key, using the
+  block's start time, its length, and its Notes as the comment. Uploading
+  only ever *adds* worklogs; it never edits or deletes existing ones. Blocks
+  that uploaded successfully are marked (a tick on the calendar) and skipped
+  from then on, so re-running never double-logs; a block that fails stays
+  ready to retry.
+- A block can't be ticked while it has no Notes ("Notes needed") or its
+  ticket is Closed/archived, and blocks with no Jira key never upload.
+- **Changed since upload**: editing an uploaded block doesn't touch Jira.
+  The block is listed in this section (unticked) with before -> after;
+  ticking it and uploading shows an overwrite confirmation, then updates
+  that block's own worklog. See the Settings FAQ for the full rules.
+- A day that would hold more than its working hours in Jira, or whose blocks
+  overlap, shows an "Over hours" tag and warning and needs an extra
+  confirmation to upload.
+
+Under the hood: `src-tauri/src/worklog.rs` does the Jira calls (POST to add,
+PUT to update, GET to check before overwriting); `calendar.rs` stores a
+`jira_upload` JSON snapshot (worklog id, ticket, date/times, notes, Jira's
+`updated` stamp) on each uploaded block so a later edit can be detected and
+applied to the same worklog.
 
 **Theme** — Settings has Light, Dark, Glassy (translucent/blurred), Nebula
 (a vivid magenta-to-blue nebula backdrop), Solar Flare (dark space with a
@@ -279,7 +348,7 @@ src-tauri/                  Rust backend
   src/tasks.rs                          Task CRUD (the Tasks kanban board) + the weekly Done sweep
   src/jira.rs                            shared Jira API helpers (auth, site URL normalizing)
   src/qdm.rs                            searches Jira for a department's assigned sub-tasks
-  src/worklog.rs                         uploads time entries to Jira as worklogs
+  src/worklog.rs                         adds / updates / reads back Jira worklogs for uploaded time entries
   src/ics.rs                             fetches a shared calendar's .ics text (parsing is client-side)
   src/commands.rs                        #[tauri::command]s exposed to the frontend
   src/lib.rs                              app setup + the invoke_handler command list
@@ -288,6 +357,8 @@ src/                         React frontend
   screens/                       CalendarScreen (Timesheet), ActivitiesScreen, TemplateScreen, TasksScreen, SummaryScreen, SettingsScreen
   components/                     modals, the Activities sidebar, the calendar grid, the Timer bar, the onboarding form/tour
   lib/date.ts                       date/time helpers shared across screens
+  lib/workHours.ts                   per-weekday working hours -> the grid's visible range and day totals
+  components/FaqSection.tsx           the Settings -> FAQ (keep in step with real upload behaviour)
   lib/ics.ts                         .ics parsing + recurrence expansion for Import from Outlook
   lib/useResizableSidebar.ts          drag-to-resize/collapse, shared by Timesheet and Template's sidebars
   theme/                             the four themes' color palettes + the ThemeProvider
@@ -320,8 +391,9 @@ for anything handed to a colleague).
 ### Tests
 
 ```bash
-npx tsc --noEmit          # type-check the frontend
+npx tsc --noEmit -p tsconfig.json   # type-check the frontend (run from tauri-app/)
 cargo check               # type-check the Rust backend (run from src-tauri/)
+cargo test                # Rust unit tests (settings, time entries, worklog parsing)
 ```
 
 No automated UI/integration test suite yet — changes are verified manually
