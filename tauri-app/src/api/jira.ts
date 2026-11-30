@@ -23,6 +23,22 @@ export interface WorklogUploadItem {
   started: string;
   timeSpentSeconds: number;
   comment: string;
+  /** What the block looked like when sent -- stored by the backend so a later
+   * edit can be detected and applied. */
+  date: string;
+  startTime: string;
+  endTime: string;
+}
+
+/** One uploaded block's worklog as Jira has it now -- see check_worklogs. */
+export interface WorklogCheck {
+  entryId: number;
+  /** "ok": untouched in Jira. "edited": changed in Jira since we last saw it.
+   * "missing": deleted in Jira. "error": couldn't tell (detail says why). */
+  status: "ok" | "edited" | "missing" | "error";
+  detail?: string | null;
+  jiraStarted?: string | null;
+  jiraTimeSpentSeconds?: number | null;
 }
 
 export interface WorklogUploadOutcome {
@@ -40,4 +56,21 @@ export function uploadWorklogs(
   items: WorklogUploadItem[],
 ): Promise<WorklogUploadOutcome[]> {
   return invoke("upload_worklogs", { siteUrl, email, items });
+}
+
+/** Asks Jira how each already-uploaded block's worklog looks now, so the
+ * overwrite confirmation can warn about ones edited or deleted in Jira.
+ * Read-only. */
+export function checkWorklogs(siteUrl: string, email: string, entryIds: number[]): Promise<WorklogCheck[]> {
+  return invoke("check_worklogs", { siteUrl, email, entryIds });
+}
+
+/** Overwrites the Jira worklog each block was uploaded as with the block's
+ * current time and notes. Only call after the user has confirmed. */
+export function updateWorklogs(
+  siteUrl: string,
+  email: string,
+  items: WorklogUploadItem[],
+): Promise<WorklogUploadOutcome[]> {
+  return invoke("update_worklogs", { siteUrl, email, items });
 }

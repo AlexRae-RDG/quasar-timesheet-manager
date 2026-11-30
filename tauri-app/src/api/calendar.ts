@@ -1,5 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 
+/** What was sent to Jira for an uploaded block, and the worklog it became --
+ * see UploadSnapshot in src-tauri/src/calendar.rs. Blocks uploaded before
+ * this existed have none, so they can't be updated in Jira. */
+export interface UploadSnapshot {
+  worklogId: string;
+  jiraKey: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  notes: string;
+  updated: string;
+}
+
 export interface TimeEntry {
   id: number;
   activityId: number | null;
@@ -13,6 +26,29 @@ export interface TimeEntry {
   jiraProject: string | null;
   issueType: string | null;
   jiraUploadedAt: string | null;
+  jiraUpload: UploadSnapshot | null;
+}
+
+/** How an uploaded block now differs from what's in Jira, or null if it
+ * doesn't (or can't be compared: never uploaded, or uploaded before updates
+ * were supported). */
+export interface UploadChange {
+  /** The block's ticket changed -- a worklog can't move between tickets, so
+   * this one can't be updated. */
+  ticketChanged: boolean;
+  timeChanged: boolean;
+  notesChanged: boolean;
+}
+
+export function changeSinceUpload(entry: TimeEntry): UploadChange | null {
+  const snap = entry.jiraUpload;
+  if (!entry.jiraUploadedAt || !snap) return null;
+  const ticketChanged = (entry.jiraKey ?? "") !== snap.jiraKey;
+  const timeChanged =
+    entry.date !== snap.date || entry.startTime !== snap.startTime || entry.endTime !== snap.endTime;
+  const notesChanged = entry.notes.trim() !== snap.notes.trim();
+  if (!ticketChanged && !timeChanged && !notesChanged) return null;
+  return { ticketChanged, timeChanged, notesChanged };
 }
 
 /** What a time block with no Activity is called (and coloured) -- must match
@@ -40,6 +76,9 @@ export interface NewTimeEntry {
   /** Pass the original block's jiraUploadedAt when undo/redo recreates it,
    * so the copy isn't offered for upload (and logged in Jira) again. */
   jiraUploadedAt?: string;
+  /** Likewise carries the stored worklog snapshot across, so the recreated
+   * block can still be updated in Jira. */
+  jiraUpload?: UploadSnapshot;
   date: string;
   startTime: string;
   endTime: string;

@@ -52,6 +52,8 @@ pub fn run() {
             commands::reopen_jira_issue,
             commands::close_jira_issue,
             commands::upload_worklogs,
+            commands::check_worklogs,
+            commands::update_worklogs,
             commands::list_projects,
             commands::list_activities,
             commands::list_all_activities,

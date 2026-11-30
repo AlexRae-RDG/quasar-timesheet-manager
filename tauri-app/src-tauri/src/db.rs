@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS time_entries (
     jira_project    TEXT,
     issue_type      TEXT,
     jira_uploaded_at TEXT,
+    jira_upload     TEXT,
     FOREIGN KEY (activity_id) REFERENCES activities(id) ON DELETE SET NULL
 );
 
@@ -160,6 +161,7 @@ const MIGRATIONS: &[(&str, &[(&str, &str)])] = &[
             ("jira_project", "TEXT"),
             ("issue_type", "TEXT"),
             ("jira_uploaded_at", "TEXT"),
+            ("jira_upload", "TEXT"),
         ],
     ),
     (

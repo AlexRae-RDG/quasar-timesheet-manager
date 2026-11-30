@@ -80,6 +80,9 @@ export interface AppSettings {
   calendarStartHour: number;
   calendarEndHour: number;
   showWeekends: boolean;
+  /** What the Upload to Jira window has ticked when it opens: today and
+   * earlier days only ("to_today"), or every day that's ready ("whole_week"). */
+  uploadDefault: "to_today" | "whole_week";
   headerStyle: "standard" | "compact" | "hidden";
   showTimerBar: boolean;
   /** Whether the optional Notes tab is shown -- off by default so the main

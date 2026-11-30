@@ -70,6 +70,7 @@ function toFakeEntry(t: TemplateEntry): TimeEntry {
     jiraProject: t.jiraProject,
     issueType: t.issueType,
     jiraUploadedAt: null,
+    jiraUpload: null,
   };
 }
 

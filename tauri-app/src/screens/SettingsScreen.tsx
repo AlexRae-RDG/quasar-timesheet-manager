@@ -13,6 +13,7 @@ import {
   type AppSettings,
 } from "../api/settings";
 import { Dropdown, DropdownOption } from "../components/Dropdown";
+import { FaqSection } from "../components/FaqSection";
 import {
   createOutlookCalendar,
   deleteOutlookCalendar,
@@ -45,6 +46,11 @@ const HEADER_STYLES: Array<{ id: AppSettings["headerStyle"]; label: string }> = 
   { id: "standard", label: "Standard" },
   { id: "compact", label: "Compact" },
   { id: "hidden", label: "Hidden" },
+];
+
+const UPLOAD_DEFAULTS: Array<{ id: AppSettings["uploadDefault"]; label: string }> = [
+  { id: "to_today", label: "Days up to today" },
+  { id: "whole_week", label: "Whole week" },
 ];
 
 const START_HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => i);
@@ -226,6 +232,7 @@ export function SettingsScreen({
         calendarStartHour: settings.calendarStartHour,
         calendarEndHour: settings.calendarEndHour,
         showWeekends: settings.showWeekends,
+        uploadDefault: settings.uploadDefault,
         headerStyle: settings.headerStyle,
         showTimerBar: settings.showTimerBar,
         notesEnabled: settings.notesEnabled,
@@ -407,6 +414,26 @@ export function SettingsScreen({
             <p className="status status-success">Connected to Jira as {jiraVerify.displayName}.</p>
           )}
           {jiraVerify.kind === "error" && <p className="status status-error">{jiraVerify.message}</p>}
+        </div>
+
+        <div className="card-subsection">
+          <h3>When uploading to Jira, start with</h3>
+          <p className="muted">
+            Which days are ticked when the Upload window opens. You can still change the ticks before
+            uploading, and there's a one-click "Whole week" button either way.
+          </p>
+          <div className="segmented">
+            {UPLOAD_DEFAULTS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={"segment" + (settings.uploadDefault === opt.id ? " segment-active" : "")}
+                onClick={() => onChange({ uploadDefault: opt.id })}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -748,6 +775,8 @@ export function SettingsScreen({
           ))}
         </div>
       </section>
+
+      <FaqSection teamLabel={teamLabel} isAccreditation={settings.department === "accreditation"} />
 
       <section className="card">
         <h2>Keyboard Shortcuts</h2>

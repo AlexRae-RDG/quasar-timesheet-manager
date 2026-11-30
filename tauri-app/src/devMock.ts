@@ -31,6 +31,7 @@ export function installDevMockIfRequested() {
     calendarStartHour: -1,
     calendarEndHour: -1,
     showWeekends: false,
+    uploadDefault: "to_today",
     headerStyle: "compact",
     showTimerBar: false,
     notesEnabled: false,
@@ -70,6 +71,7 @@ export function installDevMockIfRequested() {
       jiraProject: null,
       issueType: null,
       jiraUploadedAt: null,
+      jiraUpload: null,
     },
     {
       id: 2,
@@ -84,6 +86,7 @@ export function installDevMockIfRequested() {
       jiraProject: null,
       issueType: null,
       jiraUploadedAt: null,
+      jiraUpload: null,
     },
   ];
 
@@ -109,6 +112,7 @@ export function installDevMockIfRequested() {
       jiraProject: null,
       issueType: null,
       jiraUploadedAt: null,
+      jiraUpload: null,
     });
   }
 
@@ -382,7 +386,51 @@ END:VCALENDAR`;
             return { entryId, error: `HTTP 400 from Jira while logging work on ${item.jiraKey}.` };
           }
           const e = entries.find((x) => x.id === entryId);
-          if (e) e.jiraUploadedAt = new Date().toISOString();
+          if (e) {
+            e.jiraUploadedAt = new Date().toISOString();
+            e.jiraUpload = {
+              worklogId: String(10000 + entryId),
+              jiraKey: item.jiraKey,
+              date: item.date,
+              startTime: item.startTime,
+              endTime: item.endTime,
+              notes: item.comment,
+              updated: new Date().toISOString(),
+            };
+          }
+          return { entryId, error: null };
+        });
+      }
+      // Mock keys: QDM-EDITED reports "edited in Jira", QDM-GONE "deleted in
+      // Jira" -- so the overwrite confirmation can be previewed.
+      case "check_worklogs": {
+        const ids = args.entryIds as number[];
+        return ids.map((entryId) => {
+          const e = entries.find((x) => x.id === entryId);
+          if (e?.jiraKey === "QDM-EDITED") {
+            return { entryId, status: "edited", jiraStarted: `${e.date}T09:00:00.000+0000`, jiraTimeSpentSeconds: 7200 };
+          }
+          if (e?.jiraKey === "QDM-GONE") {
+            return { entryId, status: "missing", detail: "This worklog no longer exists in Jira." };
+          }
+          return { entryId, status: "ok" };
+        });
+      }
+      case "update_worklogs": {
+        const items = args.items as Array<Record<string, unknown>>;
+        return items.map((item) => {
+          const entryId = item.entryId as number;
+          const e = entries.find((x) => x.id === entryId);
+          if (e?.jiraUpload) {
+            e.jiraUpload = {
+              ...e.jiraUpload,
+              date: item.date,
+              startTime: item.startTime,
+              endTime: item.endTime,
+              notes: item.comment,
+              updated: new Date().toISOString(),
+            };
+          }
           return { entryId, error: null };
         });
       }
@@ -531,6 +579,7 @@ END:VCALENDAR`;
           jiraProject: null,
           issueType: null,
           jiraUploadedAt: (input.jiraUploadedAt as string) ?? null,
+          jiraUpload: (input.jiraUpload as Record<string, unknown>) ?? null,
         };
         entries.push(e);
         return e;
@@ -636,6 +685,7 @@ END:VCALENDAR`;
             jiraProject: t.jiraProject,
             issueType: t.issueType,
             jiraUploadedAt: null,
+            jiraUpload: null,
           });
           applied++;
         }

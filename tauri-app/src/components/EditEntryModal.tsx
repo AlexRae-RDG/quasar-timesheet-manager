@@ -54,7 +54,9 @@ export function EditEntryModal({
 
         {entry.jiraUploadedAt && (
           <p className="status status-warning">
-            Already uploaded to Jira. Changes here won't update or remove its Jira worklog -- fix that in Jira.
+            {entry.jiraUpload
+              ? "Already uploaded to Jira. Saving changes here doesn't touch Jira -- afterwards, open Upload to Jira to update the worklog."
+              : "Already uploaded to Jira (before updates were supported). Changes here won't update its Jira worklog -- fix that in Jira."}
           </p>
         )}
 

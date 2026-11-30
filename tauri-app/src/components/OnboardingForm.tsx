@@ -99,6 +99,7 @@ export function OnboardingForm({
         calendarStartHour: settings.calendarStartHour,
         calendarEndHour: settings.calendarEndHour,
         showWeekends: settings.showWeekends,
+        uploadDefault: settings.uploadDefault,
         headerStyle: settings.headerStyle,
         showTimerBar: settings.showTimerBar,
         notesEnabled: settings.notesEnabled,

@@ -2077,6 +2077,59 @@ textarea {
   color: var(--danger);
 }
 
+.faq-group + .faq-group {
+  margin-top: 18px;
+}
+
+.faq-group h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-secondary);
+}
+
+.faq-item {
+  border-top: 1px solid var(--border);
+}
+
+.faq-item summary {
+  cursor: pointer;
+  padding: 10px 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  list-style-position: inside;
+}
+
+.faq-item[open] summary {
+  color: var(--accent);
+}
+
+.faq-answer {
+  padding: 0 2px 12px 18px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.faq-answer p {
+  margin: 0 0 8px;
+}
+
+.faq-answer ul {
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+
+.faq-answer li {
+  margin-bottom: 4px;
+}
+
+.faq-answer strong {
+  color: var(--text-primary);
+}
+
 .shortcut-list {
   list-style: none;
   margin: 0;
@@ -2461,6 +2514,210 @@ textarea {
   letter-spacing: 0.03em;
   color: var(--text-secondary);
   padding: 4px 6px;
+}
+
+.upload-tiles-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+
+.upload-whole-week {
+  padding: 5px 12px;
+  font-size: 12px;
+}
+
+.upload-tiles {
+  display: grid;
+  gap: 8px;
+}
+
+.upload-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 4px;
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.upload-tile strong {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.upload-tile:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.upload-tile:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.upload-tile-on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.upload-tile-on strong {
+  color: var(--accent);
+}
+
+.upload-tile-partial {
+  border: 1px dashed var(--accent);
+}
+
+.upload-tile-done {
+  opacity: 0.5;
+}
+
+.upload-tag {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-muted) 22%, transparent);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.upload-tag-warn {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.upload-tag-ok {
+  background: color-mix(in srgb, #2fbf71 22%, transparent);
+  color: #2fbf71;
+}
+
+.upload-tag-changed {
+  background: color-mix(in srgb, #e0a526 24%, transparent);
+  color: #e0a526;
+}
+
+.upload-changed {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.upload-changed-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.upload-changed-row {
+  align-items: flex-start;
+}
+
+.upload-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.upload-diff strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.upload-old {
+  text-decoration: line-through;
+}
+
+.upload-day-warnings {
+  border: 1px solid #e0a526;
+  background: color-mix(in srgb, #e0a526 10%, transparent);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.upload-day-warnings strong {
+  color: var(--text-primary);
+}
+
+.upload-day-warnings ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.upload-confirm-item {
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.upload-confirm-risk {
+  border-color: #e0a526;
+  background: color-mix(in srgb, #e0a526 10%, transparent);
+}
+
+.upload-confirm-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.upload-confirm-warn {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #e0a526;
+}
+
+.upload-confirm-choice {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.upload-day {
+  border-top: 1px solid var(--border);
+}
+
+.upload-day-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 4px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.upload-chevron {
+  width: 12px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.upload-day-name {
+  font-weight: 600;
+}
+
+.upload-blocked-reason {
+  color: var(--danger);
 }
 
 .qdm-group-header-unsorted {

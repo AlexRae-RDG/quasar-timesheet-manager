@@ -5,6 +5,25 @@
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+/// What was sent to Jira for a block, and the Jira worklog it created -- kept
+/// so a later edit can be spotted ("changed since upload") and, if the user
+/// confirms, applied to that same worklog instead of adding a second one.
+/// Stored as one JSON column. Blocks uploaded before this existed have none,
+/// so they can't be updated (only ever left as they are).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadSnapshot {
+    pub worklog_id: String,
+    pub jira_key: String,
+    pub date: String,
+    pub start_time: String,
+    pub end_time: String,
+    pub notes: String,
+    /// Jira's own `updated` stamp for the worklog as we last saw it -- if it
+    /// differs from what Jira reports now, someone edited it in Jira.
+    pub updated: String,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct TimeEntry {
@@ -20,6 +39,7 @@ pub struct TimeEntry {
     pub jira_project: Option<String>,
     pub issue_type: Option<String>,
     pub jira_uploaded_at: Option<String>,
+    pub jira_upload: Option<UploadSnapshot>,
 }
 
 /// What a time block with no Activity is called and coloured, until the user
@@ -45,6 +65,9 @@ pub struct NewTimeEntry {
     /// to Jira, so the recreated copy isn't offered for upload (and logged)
     /// a second time. Left out for a genuinely new block or a duplicate.
     pub jira_uploaded_at: Option<String>,
+    /// Carried along with `jira_uploaded_at` for the same reason, so a
+    /// recreated block can still be updated in Jira afterwards.
+    pub jira_upload: Option<UploadSnapshot>,
     pub date: String,
     pub start_time: String,
     pub end_time: String,
@@ -80,7 +103,7 @@ pub struct UpdateTimeEntry {
 }
 
 const TIME_ENTRY_COLUMNS: &str = "id, activity_id, activity_name, jira_key, color, date, \
-    start_time, end_time, notes, jira_project, issue_type, jira_uploaded_at";
+    start_time, end_time, notes, jira_project, issue_type, jira_uploaded_at, jira_upload";
 
 fn row_to_time_entry(row: &rusqlite::Row) -> rusqlite::Result<TimeEntry> {
     Ok(TimeEntry {
@@ -96,6 +119,9 @@ fn row_to_time_entry(row: &rusqlite::Row) -> rusqlite::Result<TimeEntry> {
         jira_project: row.get(9)?,
         issue_type: row.get(10)?,
         jira_uploaded_at: row.get(11)?,
+        jira_upload: row
+            .get::<_, Option<String>>(12)?
+            .and_then(|json| serde_json::from_str(&json).ok()),
     })
 }
 
@@ -169,8 +195,8 @@ pub fn create_time_entry(conn: &Connection, input: &NewTimeEntry) -> rusqlite::R
     conn.execute(
         "INSERT INTO time_entries
             (activity_id, activity_name, jira_key, color, date, start_time, end_time, notes,
-             created_at, updated_at, jira_project, issue_type, jira_uploaded_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, datetime('now'), datetime('now'), ?9, ?10, ?11)",
+             created_at, updated_at, jira_project, issue_type, jira_uploaded_at, jira_upload)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, datetime('now'), datetime('now'), ?9, ?10, ?11, ?12)",
         rusqlite::params![
             input.activity_id,
             snap.name,
@@ -183,6 +209,7 @@ pub fn create_time_entry(conn: &Connection, input: &NewTimeEntry) -> rusqlite::R
             snap.jira_project,
             snap.issue_type,
             input.jira_uploaded_at,
+            input.jira_upload.as_ref().and_then(|s| serde_json::to_string(s).ok()),
         ],
     )?;
     get_time_entry(conn, conn.last_insert_rowid())
@@ -253,12 +280,22 @@ pub fn delete_time_entry(conn: &Connection, id: i64) -> rusqlite::Result<()> {
 /// worklog.rs) -- deliberately not bundled into update_time_entry, since
 /// this is a one-way marker set by the upload flow itself, not something a
 /// normal edit should ever touch.
-pub fn mark_jira_uploaded(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+pub fn mark_jira_uploaded(
+    conn: &Connection,
+    id: i64,
+    snapshot: Option<&UploadSnapshot>,
+) -> rusqlite::Result<()> {
+    let json = snapshot.and_then(|s| serde_json::to_string(s).ok());
     conn.execute(
-        "UPDATE time_entries SET jira_uploaded_at = datetime('now') WHERE id = ?1",
-        [id],
+        "UPDATE time_entries SET jira_uploaded_at = datetime('now'), jira_upload = ?2 WHERE id = ?1",
+        rusqlite::params![id, json],
     )?;
     Ok(())
+}
+
+/// What was last sent to Jira for this block, if it's updatable.
+pub fn upload_snapshot(conn: &Connection, id: i64) -> rusqlite::Result<Option<UploadSnapshot>> {
+    Ok(get_time_entry(conn, id)?.jira_upload)
 }
 
 #[cfg(test)]
@@ -279,11 +316,70 @@ mod tests {
             color: None,
             jira_key: None,
             jira_uploaded_at: None,
+            jira_upload: None,
             date: "2026-11-23".to_string(),
             start_time: "09:00".to_string(),
             end_time: "10:00".to_string(),
             notes: Some("Quick catch-up".to_string()),
         }
+    }
+
+    fn snapshot() -> UploadSnapshot {
+        UploadSnapshot {
+            worklog_id: "10042".to_string(),
+            jira_key: "QDM-1".to_string(),
+            date: "2026-11-23".to_string(),
+            start_time: "09:00".to_string(),
+            end_time: "10:00".to_string(),
+            notes: "Quick catch-up".to_string(),
+            updated: "2026-11-23T10:05:00.000+0000".to_string(),
+        }
+    }
+
+    #[test]
+    fn marking_uploaded_stores_the_worklog_snapshot() {
+        let conn = conn();
+        let e = create_time_entry(&conn, &new_entry(None)).unwrap();
+        assert_eq!(e.jira_upload, None);
+        mark_jira_uploaded(&conn, e.id, Some(&snapshot())).unwrap();
+        let after = get_time_entry(&conn, e.id).unwrap();
+        assert!(after.jira_uploaded_at.is_some());
+        assert_eq!(after.jira_upload, Some(snapshot()));
+        assert_eq!(upload_snapshot(&conn, e.id).unwrap(), Some(snapshot()));
+    }
+
+    #[test]
+    fn editing_an_uploaded_block_leaves_its_snapshot_alone() {
+        // The snapshot is what lets a later edit be recognised as a change,
+        // so a normal edit must never touch it.
+        let conn = conn();
+        let e = create_time_entry(&conn, &new_entry(None)).unwrap();
+        mark_jira_uploaded(&conn, e.id, Some(&snapshot())).unwrap();
+        let edited = update_time_entry(
+            &conn,
+            &UpdateTimeEntry {
+                id: e.id,
+                activity_id: None,
+                clear_activity: false,
+                date: "2026-11-24".to_string(),
+                start_time: "09:00".to_string(),
+                end_time: "11:00".to_string(),
+                notes: "Longer".to_string(),
+            },
+        )
+        .unwrap();
+        assert_eq!(edited.jira_upload, Some(snapshot()));
+        assert!(edited.jira_uploaded_at.is_some());
+    }
+
+    #[test]
+    fn a_recreated_block_can_carry_its_snapshot_across() {
+        let conn = conn();
+        let mut input = new_entry(None);
+        input.jira_uploaded_at = Some("2026-11-23 10:00:00".to_string());
+        input.jira_upload = Some(snapshot());
+        let recreated = create_time_entry(&conn, &input).unwrap();
+        assert_eq!(recreated.jira_upload, Some(snapshot()));
     }
 
     #[test]

@@ -61,6 +61,10 @@ pub struct AppSettings {
     pub calendar_start_hour: i32,
     pub calendar_end_hour: i32,
     pub show_weekends: bool,
+    /// What the Upload to Jira window has ticked when it opens:
+    /// "to_today" (today and earlier days; planned future days left
+    /// unticked) or "whole_week" (every day that's ready).
+    pub upload_default: String,
     pub header_style: String,
     pub show_timer_bar: bool,
     /// Whether the optional Notes tab is shown. Off by default so the main
@@ -112,6 +116,7 @@ pub struct SaveSettingsInput {
     pub calendar_start_hour: i32,
     pub calendar_end_hour: i32,
     pub show_weekends: bool,
+    pub upload_default: String,
     pub header_style: String,
     pub show_timer_bar: bool,
     pub notes_enabled: bool,
@@ -201,6 +206,16 @@ fn save_work_hours(conn: &Connection, hours: &[DayHours]) -> rusqlite::Result<()
     Ok(())
 }
 
+/// Anything but "whole_week" falls back to the safer "to_today", so a
+/// hand-edited or missing value never defaults to uploading planned time.
+fn normalize_upload_default(value: &str) -> String {
+    if value == "whole_week" {
+        "whole_week".to_string()
+    } else {
+        "to_today".to_string()
+    }
+}
+
 /// -1 ("no override") passes through; anything else is clamped into range
 /// so a hand-edited DB value can't produce an unusable grid.
 fn clamp_calendar_hour(value: i32, min: i32, max: i32) -> i32 {
@@ -249,6 +264,7 @@ pub fn load(conn: &Connection) -> rusqlite::Result<AppSettings> {
         show_weekends: get(conn, "show_weekends")?
             .map(|v| v == "1")
             .unwrap_or(false),
+        upload_default: normalize_upload_default(&get(conn, "upload_default")?.unwrap_or_default()),
         header_style,
         show_timer_bar: get(conn, "show_timer_bar")?
             .map(|v| v == "1")
@@ -305,6 +321,7 @@ pub fn save(conn: &Connection, input: &SaveSettingsInput) -> rusqlite::Result<()
         "show_weekends",
         if input.show_weekends { "1" } else { "0" },
     )?;
+    set(conn, "upload_default", &normalize_upload_default(&input.upload_default))?;
     set(conn, "header_style", &input.header_style)?;
     set(
         conn,
@@ -429,6 +446,14 @@ pub fn ensure_onboarding_for_pre_v2(conn: &Connection, current_version: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upload_default_only_allows_known_values() {
+        assert_eq!(normalize_upload_default("whole_week"), "whole_week");
+        assert_eq!(normalize_upload_default("to_today"), "to_today");
+        assert_eq!(normalize_upload_default(""), "to_today");
+        assert_eq!(normalize_upload_default("nonsense"), "to_today");
+    }
 
     #[test]
     fn calendar_hour_clamps_and_keeps_no_override() {

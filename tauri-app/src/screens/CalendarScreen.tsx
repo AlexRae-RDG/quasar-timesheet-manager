@@ -79,7 +79,16 @@ function recreateFields(entry: TimeEntry, keepUploaded = false) {
           color: entry.color,
           jiraKey: entry.jiraKey ?? undefined,
         };
-  return keepUploaded && entry.jiraUploadedAt ? { ...base, jiraUploadedAt: entry.jiraUploadedAt } : base;
+  return keepUploaded && entry.jiraUploadedAt
+    ? { ...base, jiraUploadedAt: entry.jiraUploadedAt, jiraUpload: entry.jiraUpload ?? undefined }
+    : base;
+}
+
+/** What to tell someone who just changed a block that's already in Jira. */
+function uploadedChangeMessage(entry: TimeEntry): string {
+  return entry.jiraUpload
+    ? "That block was already uploaded to Jira. Jira hasn't changed yet -- open Upload to Jira and tick it under \"Changed since upload\" to update the worklog."
+    : "That block was uploaded to Jira before updates were supported -- your change is saved here only. Edit its worklog in Jira directly if it needs to match.";
 }
 
 type Command =
@@ -127,14 +136,10 @@ export function CalendarScreen({
     },
   });
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [archivedBlock, setArchivedBlock] = useState<TimeEntry[] | null>(null);
-  // Two separate pieces rather than one: dismissing the popup ("Got it")
-  // shouldn't also clear the red highlight on the grid -- that's the whole
-  // point of it, staying visible as a to-do list of exactly which blocks
-  // still need a Note, until each one's actually fixed (checked live
-  // against entries in CalendarGrid, not a frozen snapshot here).
+  // Blocks flagged red on the grid for having no Notes -- set when the Upload
+  // modal opens and checked live against entries in CalendarGrid, so each one
+  // clears itself as soon as its Note is filled in.
   const [missingNotesEntries, setMissingNotesEntries] = useState<TimeEntry[] | null>(null);
-  const [showMissingNotesPopup, setShowMissingNotesPopup] = useState(false);
   const [activityModal, setActivityModal] = useState<ActivityModalState>(null);
   const [importOutlookOpen, setImportOutlookOpen] = useState(false);
 
@@ -367,9 +372,7 @@ export function CalendarScreen({
       await updateTimeEntry({ id, ...after });
       pushCommand({ kind: "update", id, before, after });
       if (entry.jiraUploadedAt) {
-        setUploadedChangeNotice(
-          "That block was already uploaded to Jira -- its Jira worklog hasn't been changed, so move or edit it in Jira too if the time differs.",
-        );
+        setUploadedChangeNotice(uploadedChangeMessage(entry));
       }
       refreshEntries();
     } catch (e) {
@@ -448,9 +451,7 @@ export function CalendarScreen({
       await updateTimeEntry({ id: editingEntry.id, ...after });
       pushCommand({ kind: "update", id: editingEntry.id, before, after });
       if (editingEntry.jiraUploadedAt) {
-        setUploadedChangeNotice(
-          "That block was already uploaded to Jira -- your changes are saved here only; its Jira worklog hasn't been changed.",
-        );
+        setUploadedChangeNotice(uploadedChangeMessage(editingEntry));
       }
       setEditingEntry(null);
       refreshEntries();
@@ -498,23 +499,24 @@ export function CalendarScreen({
     return !!project && project.name.trim().toLowerCase() === "archived";
   }
 
+  // Why a block can't be uploaded yet, or null. Checked per block inside the
+  // Upload modal (not as a whole-week gate) so a gap on a planned future day
+  // never holds up uploading the days that are done.
+  const uploadBlockedReason = useCallback(
+    (entry: TimeEntry): string | null => {
+      if (isEntryArchived(entry)) return `${teamLabel} is closed -- reopen it first`;
+      if (!entry.notes.trim()) return "Notes needed";
+      return null;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activities, projects, teamLabel],
+  );
+
   function handleUploadClick() {
-    const blocked = entries.filter((e) => e.jiraKey && !e.jiraUploadedAt && isEntryArchived(e));
-    if (blocked.length > 0) {
-      setArchivedBlock(blocked);
-      return;
-    }
-    // Notes become the worklog's comment on upload (see UploadToJiraModal) --
-    // an empty one silently logs time against a QDM with no explanation of
-    // what it was for, which is worse than just stopping short here and
-    // pointing at exactly which blocks still need one.
-    const missingNotes = entries.filter((e) => e.jiraKey && !e.jiraUploadedAt && !e.notes.trim());
-    if (missingNotes.length > 0) {
-      setMissingNotesEntries(missingNotes);
-      setShowMissingNotesPopup(true);
-      return;
-    }
-    setMissingNotesEntries(null);
+    // Notes become the worklog's comment on upload (see UploadToJiraModal).
+    // Blocks without one are flagged red on the grid as well as in the modal,
+    // so they can be found and fixed once it's closed.
+    setMissingNotesEntries(entries.filter((e) => e.jiraKey && !e.jiraUploadedAt && !e.notes.trim()));
     setUploadModalOpen(true);
   }
 
@@ -846,6 +848,8 @@ export function CalendarScreen({
         <UploadToJiraModal
           entries={entries}
           settings={settings}
+          weekDates={days.map(toISODate)}
+          blockedReason={uploadBlockedReason}
           onUploaded={refreshEntries}
           onClose={() => setUploadModalOpen(false)}
         />
@@ -884,67 +888,6 @@ export function CalendarScreen({
         </div>
       )}
 
-      {archivedBlock && (
-        <div className="modal-backdrop" onClick={() => setArchivedBlock(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <h2>Can't upload -- {teamLabel} is closed</h2>
-            <p className="muted">
-              {archivedBlock.length} block{archivedBlock.length === 1 ? "" : "s"} this week{" "}
-              {archivedBlock.length === 1 ? "is" : "are"} linked to a {teamLabel} that's Closed in Jira (filed under
-              "Archived"):
-            </p>
-            <ul className="qdm-list">
-              {archivedBlock.map((e) => (
-                <li key={e.id} className="qdm-row">
-                  <span className="badge">{e.jiraKey}</span>
-                  <span className="qdm-row-summary">{e.activityName}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="muted">
-              Reopen {archivedBlock.length === 1 ? "it" : "them"} first -- in Activities, open the Activity and
-              change its Project away from "Archived" to reopen {archivedBlock.length === 1 ? "it" : "them"} in
-              Jira automatically.
-            </p>
-            <div className="modal-actions">
-              <div />
-              <button type="button" className="btn btn-accent" onClick={() => setArchivedBlock(null)}>
-                Got it
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showMissingNotesPopup && missingNotesEntries && (
-        <div className="modal-backdrop" onClick={() => setShowMissingNotesPopup(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <h2>Can't upload -- notes are missing</h2>
-            <p className="muted">
-              {missingNotesEntries.length} block{missingNotesEntries.length === 1 ? "" : "s"} this week{" "}
-              {missingNotesEntries.length === 1 ? "has" : "have"} no Notes. Notes become the worklog's comment in
-              Jira, so {missingNotesEntries.length === 1 ? "it's" : "they're"} required before uploading --
-              highlighted in red on the grid until fixed.
-            </p>
-            <ul className="qdm-list">
-              {missingNotesEntries.map((e) => (
-                <li key={e.id} className="qdm-row">
-                  <span className="badge">{e.jiraKey}</span>
-                  <span className="qdm-row-summary">
-                    {e.activityName} -- {e.date}, {e.startTime}–{e.endTime}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className="modal-actions">
-              <div />
-              <button type="button" className="btn btn-accent" onClick={() => setShowMissingNotesPopup(false)}>
-                Got it
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

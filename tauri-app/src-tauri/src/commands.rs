@@ -130,8 +130,9 @@ pub async fn close_jira_issue(site_url: String, email: String, jira_key: String)
 /// Uploads a batch of TimeEntries to Jira as worklogs -- see worklog.rs.
 /// Each item's own started/timeSpentSeconds is pre-computed by the
 /// frontend; this just posts them one at a time and stamps
-/// jira_uploaded_at on whichever ones succeed, so a partial failure (e.g.
-/// one QDM rejects a worklog) doesn't lose track of the ones that worked.
+/// jira_uploaded_at (plus a snapshot of what was sent and the new worklog's
+/// id) on whichever ones succeed, so a partial failure (e.g. one QDM
+/// rejects a worklog) doesn't lose track of the ones that worked.
 #[tauri::command]
 pub async fn upload_worklogs(
     state: State<'_, AppState>,
@@ -144,10 +145,10 @@ pub async fn upload_worklogs(
     for item in items {
         let result = crate::worklog::post_worklog(&site_url, &email, &token, &item).await;
         match result {
-            Ok(()) => {
+            Ok(worklog) => {
                 {
                     let conn = state.db.lock().map_err(|e| e.to_string())?;
-                    let _ = calendar::mark_jira_uploaded(&conn, item.entry_id);
+                    let _ = calendar::mark_jira_uploaded(&conn, item.entry_id, Some(&snapshot_of(&item, &worklog)));
                 }
                 outcomes.push(crate::worklog::WorklogUploadOutcome {
                     entry_id: item.entry_id,
@@ -158,6 +159,132 @@ pub async fn upload_worklogs(
                 entry_id: item.entry_id,
                 error: Some(e),
             }),
+        }
+    }
+    Ok(outcomes)
+}
+
+fn snapshot_of(
+    item: &crate::worklog::WorklogUploadItem,
+    worklog: &crate::worklog::WorklogRef,
+) -> calendar::UploadSnapshot {
+    calendar::UploadSnapshot {
+        worklog_id: worklog.id.clone(),
+        jira_key: item.jira_key.clone(),
+        date: item.date.clone(),
+        start_time: item.start_time.clone(),
+        end_time: item.end_time.clone(),
+        notes: item.comment.clone(),
+        updated: worklog.updated.clone(),
+    }
+}
+
+/// Before overwriting, asks Jira what each worklog looks like now so the
+/// confirmation can warn about ones edited (or deleted) in Jira since the
+/// app last touched them. Read-only.
+#[tauri::command]
+pub async fn check_worklogs(
+    state: State<'_, AppState>,
+    site_url: String,
+    email: String,
+    entry_ids: Vec<i64>,
+) -> Result<Vec<crate::worklog::WorklogCheck>, String> {
+    let token = keychain::get_token().ok_or_else(|| "Connect Jira in Settings first.".to_string())?;
+    let mut checks = Vec::with_capacity(entry_ids.len());
+    for entry_id in entry_ids {
+        let snapshot = {
+            let conn = state.db.lock().map_err(|e| e.to_string())?;
+            calendar::upload_snapshot(&conn, entry_id).map_err(|e| e.to_string())?
+        };
+        let check = match snapshot {
+            None => crate::worklog::WorklogCheck {
+                entry_id,
+                status: "error".to_string(),
+                detail: Some("This block was uploaded before updates were supported, so its worklog can't be updated from here.".to_string()),
+                jira_started: None,
+                jira_time_spent_seconds: None,
+            },
+            Some(snap) => {
+                match crate::worklog::get_worklog(&site_url, &email, &token, &snap.jira_key, &snap.worklog_id).await {
+                    Ok(None) => crate::worklog::WorklogCheck {
+                        entry_id,
+                        status: "missing".to_string(),
+                        detail: Some("This worklog no longer exists in Jira.".to_string()),
+                        jira_started: None,
+                        jira_time_spent_seconds: None,
+                    },
+                    Ok(Some(info)) if info.updated != snap.updated => crate::worklog::WorklogCheck {
+                        entry_id,
+                        status: "edited".to_string(),
+                        detail: None,
+                        jira_started: Some(info.started),
+                        jira_time_spent_seconds: Some(info.time_spent_seconds),
+                    },
+                    Ok(Some(_)) => crate::worklog::WorklogCheck {
+                        entry_id,
+                        status: "ok".to_string(),
+                        detail: None,
+                        jira_started: None,
+                        jira_time_spent_seconds: None,
+                    },
+                    Err(e) => crate::worklog::WorklogCheck {
+                        entry_id,
+                        status: "error".to_string(),
+                        detail: Some(e),
+                        jira_started: None,
+                        jira_time_spent_seconds: None,
+                    },
+                }
+            }
+        };
+        checks.push(check);
+    }
+    Ok(checks)
+}
+
+/// Overwrites the Jira worklog each block was uploaded as, with the block's
+/// current time/length/notes. Only for blocks this app created the worklog
+/// for (their id is in the stored snapshot), and only after the user has
+/// confirmed. The block's ticket must be unchanged -- a worklog can't move
+/// between tickets.
+#[tauri::command]
+pub async fn update_worklogs(
+    state: State<'_, AppState>,
+    site_url: String,
+    email: String,
+    items: Vec<crate::worklog::WorklogUploadItem>,
+) -> Result<Vec<crate::worklog::WorklogUploadOutcome>, String> {
+    let token = keychain::get_token().ok_or_else(|| "Connect Jira in Settings first.".to_string())?;
+    let mut outcomes = Vec::with_capacity(items.len());
+    for item in items {
+        let snapshot = {
+            let conn = state.db.lock().map_err(|e| e.to_string())?;
+            calendar::upload_snapshot(&conn, item.entry_id).map_err(|e| e.to_string())?
+        };
+        let result = match snapshot {
+            None => Err("This block has no stored Jira worklog to update.".to_string()),
+            Some(snap) if snap.jira_key != item.jira_key => Err(format!(
+                "This block was uploaded to {} but is now linked to {}. A worklog can't move between tickets -- edit it in Jira.",
+                snap.jira_key, item.jira_key
+            )),
+            Some(snap) => crate::worklog::put_worklog(&site_url, &email, &token, &snap.worklog_id, &item)
+                .await
+                .map(|put| {
+                    snapshot_of(
+                        &item,
+                        &crate::worklog::WorklogRef { id: snap.worklog_id.clone(), updated: put.updated },
+                    )
+                }),
+        };
+        match result {
+            Ok(new_snapshot) => {
+                {
+                    let conn = state.db.lock().map_err(|e| e.to_string())?;
+                    let _ = calendar::mark_jira_uploaded(&conn, item.entry_id, Some(&new_snapshot));
+                }
+                outcomes.push(crate::worklog::WorklogUploadOutcome { entry_id: item.entry_id, error: None });
+            }
+            Err(e) => outcomes.push(crate::worklog::WorklogUploadOutcome { entry_id: item.entry_id, error: Some(e) }),
         }
     }
     Ok(outcomes)
