@@ -290,6 +290,113 @@ pub async fn update_worklogs(
     Ok(outcomes)
 }
 
+/// Uploaded blocks deleted here whose worklogs may still be in Jira.
+#[tauri::command]
+pub fn list_deleted_uploads(
+    state: State<AppState>,
+    start_date: String,
+    end_date: String,
+) -> Result<Vec<calendar::DeletedUpload>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    calendar::list_deleted_uploads(&conn, &start_date, &end_date).map_err(|e| e.to_string())
+}
+
+/// Forgets deleted uploads without touching Jira (the worklogs stay there).
+#[tauri::command]
+pub fn dismiss_deleted_uploads(state: State<AppState>, ids: Vec<i64>) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    calendar::dismiss_deleted_uploads(&conn, &ids).map_err(|e| e.to_string())
+}
+
+/// Before removing worklogs, asks Jira how each looks now so the confirmation
+/// can warn about ones edited in Jira since the app last saw them (and notice
+/// ones already gone). Read-only. `entry_id` in the result is the
+/// deleted-upload id.
+#[tauri::command]
+pub async fn check_deleted_uploads(
+    state: State<'_, AppState>,
+    site_url: String,
+    email: String,
+    ids: Vec<i64>,
+) -> Result<Vec<crate::worklog::WorklogCheck>, String> {
+    let token = keychain::get_token().ok_or_else(|| "Connect Jira in Settings first.".to_string())?;
+    let mut checks = Vec::with_capacity(ids.len());
+    for id in ids {
+        let row = {
+            let conn = state.db.lock().map_err(|e| e.to_string())?;
+            calendar::get_deleted_upload(&conn, id).map_err(|e| e.to_string())?
+        };
+        let blank = |status: &str, detail: Option<String>| crate::worklog::WorklogCheck {
+            entry_id: id,
+            status: status.to_string(),
+            detail,
+            jira_started: None,
+            jira_time_spent_seconds: None,
+        };
+        let check = match row {
+            None => blank("error", Some("This block is no longer on the list.".to_string())),
+            Some(row) => match row.worklog_id {
+                None => blank(
+                    "error",
+                    Some("This block was uploaded before worklogs could be matched, so it can't be removed from here.".to_string()),
+                ),
+                Some(worklog_id) => {
+                    match crate::worklog::get_worklog(&site_url, &email, &token, &row.jira_key, &worklog_id).await {
+                        Ok(None) => blank("missing", Some("This worklog no longer exists in Jira.".to_string())),
+                        Ok(Some(info)) if info.updated != row.jira_updated => crate::worklog::WorklogCheck {
+                            entry_id: id,
+                            status: "edited".to_string(),
+                            detail: None,
+                            jira_started: Some(info.started),
+                            jira_time_spent_seconds: Some(info.time_spent_seconds),
+                        },
+                        Ok(Some(_)) => blank("ok", None),
+                        Err(e) => blank("error", Some(e)),
+                    }
+                }
+            },
+        };
+        checks.push(check);
+    }
+    Ok(checks)
+}
+
+/// Permanently removes these worklogs from Jira, then forgets them. Only for
+/// worklogs this app created (their id was stored at upload), and only after
+/// the user has ticked and confirmed them. `entry_id` in each outcome is the
+/// deleted-upload id; a failed one stays on the list.
+#[tauri::command]
+pub async fn delete_worklogs(
+    state: State<'_, AppState>,
+    site_url: String,
+    email: String,
+    ids: Vec<i64>,
+) -> Result<Vec<crate::worklog::WorklogUploadOutcome>, String> {
+    let token = keychain::get_token().ok_or_else(|| "Connect Jira in Settings first.".to_string())?;
+    let mut outcomes = Vec::with_capacity(ids.len());
+    for id in ids {
+        let row = {
+            let conn = state.db.lock().map_err(|e| e.to_string())?;
+            calendar::get_deleted_upload(&conn, id).map_err(|e| e.to_string())?
+        };
+        let result = match row {
+            None => Ok(()),
+            Some(row) => match row.worklog_id {
+                None => Err("This block was uploaded before worklogs could be matched, so it can't be removed from here.".to_string()),
+                Some(worklog_id) => {
+                    crate::worklog::delete_worklog(&site_url, &email, &token, &row.jira_key, &worklog_id).await
+                }
+            },
+        };
+        if result.is_ok() {
+            let conn = state.db.lock().map_err(|e| e.to_string())?;
+            let _ = calendar::dismiss_deleted_uploads(&conn, &[id]);
+        }
+        outcomes.push(crate::worklog::WorklogUploadOutcome { entry_id: id, error: result.err() });
+    }
+    Ok(outcomes)
+}
+
 #[tauri::command]
 pub fn list_projects(state: State<AppState>) -> Result<Vec<Project>, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
@@ -372,6 +479,12 @@ pub fn create_activity(state: State<AppState>, input: NewActivity) -> Result<Act
 pub fn update_activity(state: State<AppState>, input: UpdateActivity) -> Result<Activity, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     activities::update_activity(&conn, &input).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn unarchive_activity(state: State<AppState>, id: i64) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    activities::unarchive_activity(&conn, id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

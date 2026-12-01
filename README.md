@@ -66,7 +66,7 @@ next to its label on the same Atlassian page, then save a new one in the app.
   for Quality Assurance; Accreditation sub-tasks across many projects).
 - **Upload to Jira:** a day-by-day upload window. Tick the days you want, plan ahead and
   leave future days unticked, or send the whole week in one click. Uploading only ever
-  adds worklogs; a block you change afterwards can be updated in Jira, but only after you
+  adds worklogs; a block you change or delete afterwards can be updated or removed in Jira, but only after you
   tick it and confirm. Warnings appear for days over your working hours or with
   overlapping blocks.
 - **Template, Summary, Outlook import:** a recurring weekly template, hour totals by

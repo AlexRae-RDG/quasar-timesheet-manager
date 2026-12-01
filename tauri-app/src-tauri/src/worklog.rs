@@ -186,6 +186,43 @@ pub async fn put_worklog(
     ))
 }
 
+/// Permanently removes a worklog from Jira (DELETE). Only ever called for a
+/// worklog this app created, after the user ticked it and confirmed. A worklog
+/// that's already gone (404) counts as done.
+pub async fn delete_worklog(
+    site_url: &str,
+    email: &str,
+    token: &str,
+    jira_key: &str,
+    worklog_id: &str,
+) -> Result<(), String> {
+    let site = normalize_site_url(site_url);
+    if site.is_empty() {
+        return Err("Enter a Jira Site URL first.".to_string());
+    }
+    let url = format!("{site}/rest/api/3/issue/{jira_key}/worklog/{worklog_id}");
+    let resp = Client::new()
+        .delete(&url)
+        .basic_auth(email, Some(token))
+        .header("Accept", "application/json")
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|e| format!("Couldn't reach Jira -- {e}"))?;
+    let status = resp.status();
+    if status.is_success() || status.as_u16() == 404 {
+        return Ok(());
+    }
+    if let Some(msg) = auth_failure(status.as_u16()) {
+        return Err(msg);
+    }
+    let detail = resp.text().await.unwrap_or_default();
+    Err(format!(
+        "HTTP {status} from Jira while removing the worklog on {jira_key} -- {}",
+        truncate(detail.trim(), 200)
+    ))
+}
+
 /// Reads a worklog back. `Ok(None)` = it's gone (404).
 pub async fn get_worklog(
     site_url: &str,

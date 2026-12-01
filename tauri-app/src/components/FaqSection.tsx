@@ -43,9 +43,10 @@ export function FaqSection({ teamLabel, isAccreditation }: { teamLabel: string; 
                 yourself. Uploading Monday twice can't overwrite Monday.
               </p>
               <p>
-                The one exception is a block you uploaded and then changed. That's only updated if you tick it
-                under <strong>Changed since upload</strong>, and you're shown exactly what will be replaced and
-                asked to confirm before anything is overwritten.
+                The exceptions are blocks you uploaded and then changed or deleted. A changed block is only
+                updated if you tick it under <strong>Changed since upload</strong>, and a deleted one is only
+                removed from Jira if you tick it under <strong>Deleted since upload</strong>. Either way you're
+                shown exactly what will happen and asked to confirm first.
               </p>
             </>
           ),
@@ -103,7 +104,7 @@ export function FaqSection({ teamLabel, isAccreditation }: { teamLabel: string; 
                   can't be ticked, so fix it in Jira.
                 </li>
               </ul>
-              <p>Only worklogs this app created are ever updated, and nothing is deleted.</p>
+              <p>Only worklogs this app created are ever updated.</p>
             </>
           ),
         },
@@ -112,12 +113,25 @@ export function FaqSection({ teamLabel, isAccreditation }: { teamLabel: string; 
           a: (
             <>
               <p>
-                Nothing. The worklog stays in Jira, and you're asked to confirm before an uploaded block is
-                deleted. Undo brings the block back still marked as uploaded.
+                Nothing changes in Jira straight away: the worklog stays there, still counting towards your
+                hours, and you're asked to confirm before an uploaded block is deleted. Undo brings the block
+                back still marked as uploaded.
               </p>
               <p>
-                Be careful about recreating it by hand: a brand-new block isn't marked as uploaded, so
-                uploading it logs that time a second time.
+                Next time you open Upload to Jira, the deleted block is listed under{" "}
+                <strong>Deleted since upload</strong>, unticked. Tick it to remove its worklog from Jira. You'll
+                be asked to confirm, because <strong>removing a worklog can't be undone</strong>. If someone
+                edited that worklog in Jira since your upload, it's highlighted and defaults to{" "}
+                <strong>Keep it in Jira</strong>. Left unticked, Jira stays as it is.
+              </p>
+              <p>
+                This matters if you redraw a block instead of editing it: the new block uploads as a new worklog,
+                so remove the old one too or that time is logged twice. (Editing the original block and ticking
+                it under "Changed since upload" avoids this.)
+              </p>
+              <p>
+                Blocks uploaded before version 2.9.0 can't be matched to their Jira worklog, so they can't be
+                removed from here. The window says so; delete those in Jira yourself.
               </p>
             </>
           ),
@@ -177,7 +191,7 @@ export function FaqSection({ teamLabel, isAccreditation }: { teamLabel: string; 
                 about overlapping blocks on any day you've ticked, and asks you to confirm before it uploads them. A quick way to end up with an
                 overlap by accident is Ctrl/Cmd+click, which duplicates a block in place until you drag the copy
                 somewhere else. Overlapping blocks that have already been uploaded stay in Jira until you remove
-                them there.
+                them (under "Deleted since upload" if you deleted the block here, otherwise in Jira).
               </p>
             </>
           ),
@@ -240,8 +254,10 @@ export function FaqSection({ teamLabel, isAccreditation }: { teamLabel: string; 
           a: (
             <p>
               Besides worklogs, only two things, both from the Activities screen: archiving an Activity closes its{" "}
-              {teamLabel} in Jira, and moving it back out of "Archived" reopens it. Importing and uploading never
-              change a ticket's status.
+              {teamLabel} in Jira, and moving it back out of "Archived" reopens it. If you don't want the ticket
+              closed, use <strong>Hide only</strong> instead of Archive: it hides the Activity and leaves the
+              ticket alone. Hidden Activities can be brought back from the <strong>Hidden</strong> tab of
+              Import from Jira, which doesn't change Jira either. Importing and uploading never change a ticket's status.
             </p>
           ),
         },

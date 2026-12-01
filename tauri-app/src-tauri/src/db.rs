@@ -81,6 +81,24 @@ CREATE TABLE IF NOT EXISTS time_entries (
     FOREIGN KEY (activity_id) REFERENCES activities(id) ON DELETE SET NULL
 );
 
+-- Uploaded time blocks the user later deleted here. Their Jira worklogs are
+-- still in Jira, so each is remembered until it's removed from Jira (after
+-- the user ticks and confirms it) or dismissed. worklog_id is NULL for blocks
+-- uploaded before worklog ids were stored, which can't be removed from here.
+CREATE TABLE IF NOT EXISTS deleted_uploads (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    worklog_id      TEXT,
+    jira_key        TEXT NOT NULL,
+    activity_name   TEXT NOT NULL DEFAULT '',
+    date            TEXT NOT NULL,
+    start_time      TEXT NOT NULL,
+    end_time        TEXT NOT NULL,
+    notes           TEXT NOT NULL DEFAULT '',
+    jira_updated    TEXT NOT NULL DEFAULT '',
+    uploaded_at     TEXT,
+    deleted_at      TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS template_entries (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     activity_id     INTEGER,

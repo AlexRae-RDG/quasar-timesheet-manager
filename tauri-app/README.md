@@ -87,6 +87,14 @@ export/import, nothing to migrate by hand.
   old -> new, warns if the worklog was also edited or deleted in Jira, and
   defaults to keeping Jira's version. Blocks uploaded before this existed
   can't be updated.
+- **Removing deleted blocks from Jira**: delete a block after uploading it and its
+  worklog is still in Jira, so it's remembered and listed under "Deleted since
+  upload" (unticked, red) in the Upload window. Ticking one and confirming
+  permanently removes that worklog from Jira. The confirmation warns if the
+  worklog was edited in Jira since (default: keep it) and the day-hours warning
+  counts worklogs not yet removed. Undo of the delete forgets the note. Blocks
+  uploaded before worklog ids were stored can't be matched; a note says so and
+  can be dismissed.
 - **Daily-hours and overlap warnings**: before uploading, any ticked day
   whose Jira total would exceed that day's working hours (or whose blocks
   overlap) is flagged and needs a confirmation.
@@ -94,7 +102,8 @@ export/import, nothing to migrate by hand.
   the new version (from `release-notes/<tag>.md`, via `latest.json`'s `notes`), so
   people can see what they're getting before updating.
 - **Settings → FAQ**: answers the common questions about uploading --
-  what's overwritten, editing/deleting after upload, partial failures,
+  what's overwritten, editing/deleting after upload (including removing the
+  worklog from Jira), partial failures,
   overlaps, daily hours, imports.
 - **Optional features off by default on a fresh install**: Notes, Tasks,
   Pomodoro and the Timer bar start switched off (existing installs keep
@@ -181,6 +190,13 @@ what's elapsed so far first.
 - The **Activities** tab has the fuller Project/Activity management —
   create/edit/archive either, and **Import from Jira** to bulk-pull your
   assigned sub-tasks (see below) instead of adding them one at a time.
+- **Archive vs Hide only** (in an Activity's edit dialog): **Archive** hides the
+  Activity and closes its ticket in Jira; **Hide only** hides it and leaves the
+  ticket exactly as it is in Jira (for teams that don't close tickets when they
+  finish with them). Time already logged against a hidden Activity is kept. To
+  bring one back, open **Import from Jira** and use its **Hidden** tab (next to
+  Active and Archived): **Unhide** restores it locally and never touches Jira.
+  A hidden ticket isn't offered for import again, so it can't be duplicated.
 - A new/edited Activity's Jira Key only asks for the number — the QDM-/
   TISACC- prefix (whichever your department uses) is filled in
   automatically and required, since it's what Upload to Jira needs.
@@ -238,7 +254,8 @@ the Timesheet opens a window with one tile per day of the shown week:
   week** ticks every ready day.
 - Each ticked block becomes **one new worklog** on its Jira Key, using the
   block's start time, its length, and its Notes as the comment. Uploading
-  only ever *adds* worklogs; it never edits or deletes existing ones. Blocks
+  *adds* worklogs; it only edits or deletes an existing one when you tick it
+  under "Changed since upload" or "Deleted since upload" and confirm. Blocks
   that uploaded successfully are marked (a tick on the calendar) and skipped
   from then on, so re-running never double-logs; a block that fails stays
   ready to retry.

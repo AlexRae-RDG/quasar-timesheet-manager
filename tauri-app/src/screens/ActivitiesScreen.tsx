@@ -120,7 +120,7 @@ export function ActivitiesScreen({
     }
   }
 
-  async function handleArchiveActivity() {
+  async function handleArchiveActivity(closeInJira = true) {
     if (activityModal?.mode !== "edit") return;
     const { activity } = activityModal;
     try {
@@ -129,7 +129,7 @@ export function ActivitiesScreen({
       // in sync instead of leaving a "done" Activity whose QDM still shows
       // as open. Best-effort: a failure here (e.g. no direct transition to
       // Closed) shouldn't block the local archive, just surface why.
-      if (activity.jiraKey && settings.hasJiraToken) {
+      if (closeInJira && activity.jiraKey && settings.hasJiraToken) {
         try {
           await closeJiraIssue(settings.jiraSiteUrl, settings.email, activity.jiraKey);
         } catch (e) {

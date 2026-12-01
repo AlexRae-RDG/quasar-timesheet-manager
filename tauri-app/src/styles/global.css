@@ -2615,6 +2615,37 @@ textarea {
   color: var(--text-primary);
 }
 
+.upload-tag-deleted {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.upload-deleted {
+  border-top: 1px solid var(--danger);
+  padding-top: 10px;
+}
+
+.upload-deleted-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.upload-deleted-unmatched {
+  border-radius: 8px;
+  background: var(--surface-2, rgba(128, 128, 128, 0.1));
+  padding: 8px 10px;
+}
+
+.upload-confirm-remove {
+  border-color: var(--danger);
+}
+
+.upload-confirm-delete-note {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .upload-changed-row {
   align-items: flex-start;
 }

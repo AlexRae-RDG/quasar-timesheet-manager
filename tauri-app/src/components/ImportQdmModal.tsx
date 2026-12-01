@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { createActivity, createProject, type Activity, type Project } from "../api/activities";
+import {
+  createActivity,
+  createProject,
+  listAllActivities,
+  unarchiveActivity,
+  type Activity,
+  type Project,
+} from "../api/activities";
 import { reopenJiraIssue } from "../api/jira";
 import { searchQdms, type QdmResult } from "../api/qdm";
 import { itemLabelForDepartment, projectKeyForDepartment, type AppSettings } from "../api/settings";
@@ -187,11 +194,37 @@ export function ImportQdmModal({
   // routing above) -- splitting them into their own tab keeps the default
   // view usable instead of burying the few rows that actually need a human
   // decision under a hundred already-understood Closed ones.
-  const [showArchived, setShowArchived] = useState(false);
+  const [tab, setTab] = useState<"active" | "archived" | "hidden">("active");
+  const showArchived = tab === "archived";
+  // Activities hidden with Archive or "Hide only". They're kept out of the
+  // importable lists (importing one again would make a duplicate) and listed
+  // on the Hidden tab, where they can be brought back.
+  const [hidden, setHidden] = useState<Activity[]>([]);
+  const [unhideError, setUnhideError] = useState<string | null>(null);
+  useEffect(() => {
+    listAllActivities()
+      .then((all) => setHidden(all.filter((a) => a.archived)))
+      .catch(() => setHidden([]));
+  }, []);
+  const hiddenKeys = useMemo(
+    () => new Set(hidden.map((a) => a.jiraKey).filter((k): k is string => !!k)),
+    [hidden],
+  );
+  async function handleUnhide(activity: Activity) {
+    setUnhideError(null);
+    try {
+      await unarchiveActivity(activity.id);
+      setHidden((prev) => prev.filter((a) => a.id !== activity.id));
+      onImported();
+    } catch (e) {
+      setUnhideError(String(e));
+    }
+  }
 
   const existingKeys = useMemo(
-    () => new Set(activities.map((a) => a.jiraKey).filter((k): k is string => !!k)),
-    [activities],
+    () =>
+      new Set([...activities, ...hidden].map((a) => a.jiraKey).filter((k): k is string => !!k)),
+    [activities, hidden],
   );
 
   function autoMatchAll(qdms: QdmResult[], currentProjects: Project[]) {
@@ -279,11 +312,11 @@ export function ImportQdmModal({
   }
 
   const importable = results.filter((q) => !existingKeys.has(q.jiraKey));
-  const alreadyImported = results.filter((q) => existingKeys.has(q.jiraKey));
+  const alreadyImported = results.filter((q) => existingKeys.has(q.jiraKey) && !hiddenKeys.has(q.jiraKey));
 
   const activeQdms = importable.filter((q) => !isArchivedStatus(q.status));
   const archivedQdms = importable.filter((q) => isArchivedStatus(q.status));
-  const visibleQdms = showArchived ? archivedQdms : activeQdms;
+  const visibleQdms = tab === "archived" ? archivedQdms : tab === "active" ? activeQdms : [];
   const visibleAlreadyImported = alreadyImported.filter((q) => isArchivedStatus(q.status) === showArchived);
 
   // Scoped to the visible tab, not every selected row across both --
@@ -410,7 +443,7 @@ export function ImportQdmModal({
 
           {status === "loaded" && (
             <>
-              {results.length === 0 ? (
+              {results.length === 0 && hidden.length === 0 ? (
                 <p className="muted">No matching {teamLabel}s found.</p>
               ) : (
                 <>
@@ -423,21 +456,64 @@ export function ImportQdmModal({
                   <div className="segmented qdm-tabs">
                     <button
                       type="button"
-                      className={"segment" + (!showArchived ? " segment-active" : "")}
-                      onClick={() => setShowArchived(false)}
+                      className={"segment" + (tab === "active" ? " segment-active" : "")}
+                      onClick={() => setTab("active")}
                     >
                       Active ({activeQdms.length})
                     </button>
                     <button
                       type="button"
-                      className={"segment" + (showArchived ? " segment-active" : "")}
-                      onClick={() => setShowArchived(true)}
+                      className={"segment" + (tab === "archived" ? " segment-active" : "")}
+                      onClick={() => setTab("archived")}
                     >
                       Archived ({archivedQdms.length})
                     </button>
+                    <button
+                      type="button"
+                      className={"segment" + (tab === "hidden" ? " segment-active" : "")}
+                      onClick={() => setTab("hidden")}
+                    >
+                      Hidden ({hidden.length})
+                    </button>
                   </div>
 
-                  {visibleQdms.length === 0 && visibleAlreadyImported.length === 0 ? (
+                  {tab === "hidden" ? (
+                    <div className="qdm-group">
+                      <p className="muted">
+                        These Activities are hidden from the Timesheet and Template. Unhide brings one back with
+                        all its logged time. It never changes anything in Jira, so use Reopen in Jira on the
+                        Activity if its {teamLabel} was closed.
+                      </p>
+                      {hidden.length === 0 ? (
+                        <p className="muted">Nothing is hidden.</p>
+                      ) : (
+                        <ul className="qdm-list">
+                          {hidden.map((a) => {
+                            const jira = results.find((q) => q.jiraKey === a.jiraKey);
+                            const project = projects.find((p) => p.id === a.projectId);
+                            return (
+                              <li key={a.id} className="qdm-row">
+                                <div className="qdm-row-label">
+                                  {a.jiraKey && <span className="badge">{a.jiraKey}</span>}
+                                  <span className="qdm-row-summary">
+                                    {a.name}
+                                    <span className="qdm-row-guess">
+                                      {project ? ` -- ${project.name}` : ""}
+                                      {jira ? ` -- ${jira.status} in Jira` : ""}
+                                    </span>
+                                  </span>
+                                  <button type="button" className="btn btn-secondary" onClick={() => handleUnhide(a)}>
+                                    Unhide
+                                  </button>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                      {unhideError && <p className="status status-error">{unhideError}</p>}
+                    </div>
+                  ) : visibleQdms.length === 0 && visibleAlreadyImported.length === 0 ? (
                     <p className="muted">No {showArchived ? "archived" : "active"} {teamLabel}s here.</p>
                   ) : (
                     <>

@@ -49,7 +49,8 @@ export function EditActivityModal({
   defaultProjectId: number | null;
   settings: AppSettings;
   onSave: (values: ActivityFormValues) => void;
-  onArchive?: () => Promise<void>;
+  /** `closeInJira` false = just hide the Activity, leaving its ticket as it is in Jira. */
+  onArchive?: (closeInJira: boolean) => Promise<void>;
   onClose: () => void;
 }) {
   const [name, setName] = useState(activity?.name ?? "");
@@ -63,7 +64,7 @@ export function EditActivityModal({
     activity?.defaultDurationMinutes != null ? String(activity.defaultDurationMinutes) : "",
   );
   const [reopenState, setReopenState] = useState<ReopenState>({ kind: "idle" });
-  const [archiving, setArchiving] = useState(false);
+  const [archiving, setArchiving] = useState<"close" | "hide" | null>(null);
   const fullJiraKey = normalizeFullJiraKey(jiraKeyFull);
   const jiraKeyValid = teamKey ? !!jiraKeyNumber.trim() : FULL_JIRA_KEY_PATTERN.test(fullJiraKey);
 
@@ -77,13 +78,13 @@ export function EditActivityModal({
   const showReopen = isArchivedProject && !!activity?.jiraKey;
   const showArchive = !!activity && !!onArchive && !showReopen;
 
-  async function handleArchive() {
+  async function handleArchive(closeInJira: boolean) {
     if (!onArchive) return;
-    setArchiving(true);
+    setArchiving(closeInJira ? "close" : "hide");
     try {
-      await onArchive();
+      await onArchive(closeInJira);
     } finally {
-      setArchiving(false);
+      setArchiving(null);
     }
   }
 
@@ -178,16 +179,41 @@ export function EditActivityModal({
                 {reopenState.kind === "error" && <p className="status status-error">{reopenState.message}</p>}
               </>
             ) : (
-              <div className="row">
-                <button type="button" className="btn btn-danger" onClick={handleArchive} disabled={archiving}>
-                  {archiving ? "Archiving…" : "Archive"}
-                </button>
-                <span className="muted">
-                  {activity!.jiraKey
-                    ? `Hides this Activity and closes ${activity!.jiraKey} in Jira.`
-                    : "Hides this Activity."}
-                </span>
-              </div>
+              <>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    style={{ minWidth: 100, whiteSpace: "nowrap" }}
+                    onClick={() => handleArchive(true)}
+                    disabled={archiving !== null}
+                  >
+                    {archiving === "close" ? "Archiving…" : "Archive"}
+                  </button>
+                  <span className="muted">
+                    {activity!.jiraKey
+                      ? `Hides this Activity and closes ${activity!.jiraKey} in Jira.`
+                      : "Hides this Activity."}
+                  </span>
+                </div>
+                {activity!.jiraKey && (
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ minWidth: 100, whiteSpace: "nowrap" }}
+                      onClick={() => handleArchive(false)}
+                      disabled={archiving !== null}
+                    >
+                      {archiving === "hide" ? "Hiding…" : "Hide only"}
+                    </button>
+                    <span className="muted">
+                      Hides this Activity but leaves {activity!.jiraKey} as it is in Jira. Bring it back from
+                      Import from Jira, on the Hidden tab.
+                    </span>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}

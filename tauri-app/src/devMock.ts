@@ -57,6 +57,8 @@ export function installDevMockIfRequested() {
   monday.setDate(monday.getDate() + (dow === 0 ? -6 : 1 - dow));
 
   let nextId = 1000;
+  // Uploaded blocks deleted on the Timesheet whose worklogs are still "in Jira".
+  let deletedUploads: Record<string, unknown>[] = [];
   let entries: Record<string, unknown>[] = [
     {
       id: 1,
@@ -439,7 +441,7 @@ END:VCALENDAR`;
       case "list_activities":
         return activities.filter((a) => !a.archived);
       case "list_all_activities":
-        return [...activities];
+        return activities.map((a) => ({ ...a, archived: !!a.archived }));
       case "create_project": {
         const input = args.input as Record<string, unknown>;
         const p = {
@@ -558,6 +560,11 @@ END:VCALENDAR`;
         if (a) a.archived = true;
         return null;
       }
+      case "unarchive_activity": {
+        const a = activities.find((x) => x.id === args.id);
+        if (a) a.archived = false;
+        return null;
+      }
       case "list_time_entries":
         return entries.filter(
           (e) => (e.date as string) >= (args.startDate as string) && (e.date as string) <= (args.endDate as string),
@@ -582,6 +589,14 @@ END:VCALENDAR`;
           jiraUpload: (input.jiraUpload as Record<string, unknown>) ?? null,
         };
         entries.push(e);
+        // Undoing a delete: the worklog isn't orphaned any more.
+        const snap = e.jiraUpload as Record<string, string> | null;
+        if (e.jiraUploadedAt) {
+          const idx = deletedUploads.findIndex((d) =>
+            snap ? d.worklogId === snap.worklogId : d.worklogId == null && d.date === e.date && d.startTime === e.startTime,
+          );
+          if (idx >= 0) deletedUploads.splice(idx, 1);
+        }
         return e;
       }
       case "update_time_entry": {
@@ -607,9 +622,55 @@ END:VCALENDAR`;
         }
         return e;
       }
-      case "delete_time_entry":
+      case "delete_time_entry": {
+        const gone = entries.find((x) => x.id === args.id);
+        if (gone?.jiraUploadedAt && gone.jiraKey) {
+          const snap = gone.jiraUpload as Record<string, string> | null;
+          deletedUploads.push({
+            id: nextId++,
+            worklogId: snap?.worklogId ?? null,
+            jiraKey: gone.jiraKey,
+            activityName: gone.activityName,
+            date: snap?.date ?? gone.date,
+            startTime: snap?.startTime ?? gone.startTime,
+            endTime: snap?.endTime ?? gone.endTime,
+            notes: snap?.notes ?? gone.notes,
+            deletedAt: new Date().toISOString(),
+          });
+        }
         entries = entries.filter((x) => x.id !== args.id);
         return null;
+      }
+      case "list_deleted_uploads":
+        return deletedUploads.filter(
+          (d) => (d.date as string) >= (args.startDate as string) && (d.date as string) <= (args.endDate as string),
+        );
+      case "dismiss_deleted_uploads":
+        deletedUploads = deletedUploads.filter((d) => !(args.ids as number[]).includes(d.id as number));
+        return null;
+      // Mock keys: QDM-EDITED reports "edited in Jira", QDM-GONE "already gone".
+      case "check_deleted_uploads":
+        return (args.ids as number[]).map((entryId) => {
+          const d = deletedUploads.find((x) => x.id === entryId);
+          if (!d || d.worklogId == null) {
+            return { entryId, status: "error", detail: "This block was uploaded before worklogs could be matched, so it can't be removed from here." };
+          }
+          if (d.jiraKey === "QDM-EDITED") {
+            return { entryId, status: "edited", jiraStarted: `${d.date}T09:00:00.000+0000`, jiraTimeSpentSeconds: 7200 };
+          }
+          if (d.jiraKey === "QDM-GONE") return { entryId, status: "missing", detail: "This worklog no longer exists in Jira." };
+          return { entryId, status: "ok" };
+        });
+      // QDM-FAIL's worklog can't be removed, so the failure path can be seen.
+      case "delete_worklogs":
+        return (args.ids as number[]).map((entryId) => {
+          const d = deletedUploads.find((x) => x.id === entryId);
+          if (d?.jiraKey === "QDM-FAIL") {
+            return { entryId, error: `HTTP 403 from Jira while removing the worklog on ${d.jiraKey}.` };
+          }
+          deletedUploads = deletedUploads.filter((x) => x.id !== entryId);
+          return { entryId, error: null };
+        });
       case "list_template_entries":
         // A fresh array reference each call -- matching what real Tauri IPC
         // does (deserializes new objects every time). create/update mutate

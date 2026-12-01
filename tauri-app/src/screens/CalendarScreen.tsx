@@ -272,11 +272,11 @@ export function CalendarScreen({
     }
   }
 
-  async function handleArchiveActivityModal() {
+  async function handleArchiveActivityModal(closeInJira = true) {
     if (activityModal?.mode !== "edit") return;
     const { activity } = activityModal;
     try {
-      if (activity.jiraKey && settings.hasJiraToken) {
+      if (closeInJira && activity.jiraKey && settings.hasJiraToken) {
         try {
           await closeJiraIssue(settings.jiraSiteUrl, settings.email, activity.jiraKey);
         } catch (e) {
@@ -862,8 +862,10 @@ export function CalendarScreen({
             <p className="muted">
               <strong>{confirmDeleteUploaded.activityName}</strong> on {confirmDeleteUploaded.date},{" "}
               {confirmDeleteUploaded.startTime}–{confirmDeleteUploaded.endTime} has already been uploaded to Jira.
-              Deleting it here won't remove that worklog -- the time will stay logged in Jira until you delete it
-              there too.
+              Deleting it here doesn't remove its worklog from Jira straight away -- the time stays logged there.
+              {confirmDeleteUploaded.jiraUpload
+                ? " Next time you open Upload to Jira it will be listed under \"Deleted since upload\", where you can choose to remove it from Jira."
+                : " It was uploaded before worklogs could be matched, so you'll need to delete it in Jira yourself."}
             </p>
             <div className="modal-actions">
               <div />

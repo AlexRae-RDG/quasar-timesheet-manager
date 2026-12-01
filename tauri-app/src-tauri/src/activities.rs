@@ -29,6 +29,8 @@ pub struct Activity {
     pub color: String,
     pub jira_project: Option<String>,
     pub issue_type: Option<String>,
+    /// Hidden from the Timesheet/Template lists (Archive and Hide only both set this).
+    pub archived: bool,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -172,7 +174,7 @@ pub fn delete_project(conn: &Connection, id: i64) -> rusqlite::Result<()> {
 
 const ACTIVITY_COLUMNS_QUERY: &str = "
     SELECT a.id, a.name, a.jira_key, a.default_duration_minutes, a.project_id,
-           COALESCE(p.color, '#4C6EF5') AS color, a.jira_project, a.issue_type
+           COALESCE(p.color, '#4C6EF5') AS color, a.jira_project, a.issue_type, a.archived
     FROM activities a
     LEFT JOIN projects p ON p.id = a.project_id
 ";
@@ -187,11 +189,12 @@ fn row_to_activity(row: &rusqlite::Row) -> rusqlite::Result<Activity> {
         color: row.get(5)?,
         jira_project: row.get(6)?,
         issue_type: row.get(7)?,
+        archived: row.get::<_, i64>(8)? != 0,
     })
 }
 
-/// Active (non-archived) Activities only -- there's no "view archived" UI
-/// yet, same as the rest of the app not needing one for ordinary use.
+/// Active (non-archived) Activities only. Hidden ones are listed on Import
+/// from Jira's Hidden tab (via list_all_activities) and can be unhidden there.
 pub fn list_activities(conn: &Connection) -> rusqlite::Result<Vec<Activity>> {
     let mut stmt = conn.prepare(&format!("{ACTIVITY_COLUMNS_QUERY} WHERE a.archived = 0 ORDER BY a.name"))?;
     let rows = stmt.query_map([], row_to_activity)?;
@@ -259,4 +262,35 @@ pub fn update_activity(conn: &Connection, input: &UpdateActivity) -> rusqlite::R
 pub fn archive_activity(conn: &Connection, id: i64) -> rusqlite::Result<()> {
     conn.execute("UPDATE activities SET archived = 1 WHERE id = ?1", [id])?;
     Ok(())
+}
+
+/// Brings a hidden Activity back (Import from Jira's "Hidden" tab). Local only --
+/// it never touches Jira, even if archiving had closed the ticket.
+pub fn unarchive_activity(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    conn.execute("UPDATE activities SET archived = 0 WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hidden_activity_can_be_brought_back() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(crate::db::SCHEMA).unwrap();
+        conn.execute(
+            "INSERT INTO activities (name, jira_key, archived, created_at, project_id) VALUES ('A', 'QDM-1', 0, datetime('now'), NULL)",
+            [],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        archive_activity(&conn, id).unwrap();
+        assert!(list_activities(&conn).unwrap().is_empty());
+        let hidden: Vec<_> = list_all_activities(&conn).unwrap().into_iter().filter(|a| a.archived).collect();
+        assert_eq!(hidden.len(), 1);
+        unarchive_activity(&conn, id).unwrap();
+        assert_eq!(list_activities(&conn).unwrap().len(), 1);
+        assert!(!list_activities(&conn).unwrap()[0].archived);
+    }
 }

@@ -175,11 +175,11 @@ export function TemplateScreen({
     }
   }
 
-  async function handleArchiveActivityModal() {
+  async function handleArchiveActivityModal(closeInJira = true) {
     if (activityModal?.mode !== "edit") return;
     const { activity } = activityModal;
     try {
-      if (activity.jiraKey && settings.hasJiraToken) {
+      if (closeInJira && activity.jiraKey && settings.hasJiraToken) {
         try {
           await closeJiraIssue(settings.jiraSiteUrl, settings.email, activity.jiraKey);
         } catch (e) {

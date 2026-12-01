@@ -212,6 +212,7 @@ pub fn create_time_entry(conn: &Connection, input: &NewTimeEntry) -> rusqlite::R
             input.jira_upload.as_ref().and_then(|s| serde_json::to_string(s).ok()),
         ],
     )?;
+    forget_deleted_upload_for(conn, input, snap.jira_key.as_deref())?;
     get_time_entry(conn, conn.last_insert_rowid())
 }
 
@@ -271,8 +272,140 @@ pub fn update_time_entry(conn: &Connection, input: &UpdateTimeEntry) -> rusqlite
     get_time_entry(conn, input.id)
 }
 
+/// Deletes a block. If it had already been uploaded to Jira, its worklog is
+/// still there afterwards, so a `deleted_uploads` row remembers it -- the
+/// Upload window then offers to remove it from Jira (never automatically).
 pub fn delete_time_entry(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    if let Ok(entry) = get_time_entry(conn, id) {
+        if let (Some(uploaded_at), Some(jira_key)) = (&entry.jira_uploaded_at, &entry.jira_key) {
+            // What's in Jira is what was last uploaded, not necessarily what
+            // the block says now -- use the snapshot when there is one.
+            let (worklog_id, date, start, end, notes, updated) = match &entry.jira_upload {
+                Some(s) => (
+                    Some(s.worklog_id.clone()),
+                    s.date.clone(),
+                    s.start_time.clone(),
+                    s.end_time.clone(),
+                    s.notes.clone(),
+                    s.updated.clone(),
+                ),
+                None => (
+                    None,
+                    entry.date.clone(),
+                    entry.start_time.clone(),
+                    entry.end_time.clone(),
+                    entry.notes.clone(),
+                    String::new(),
+                ),
+            };
+            conn.execute(
+                "INSERT INTO deleted_uploads
+                    (worklog_id, jira_key, activity_name, date, start_time, end_time, notes,
+                     jira_updated, uploaded_at, deleted_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, datetime('now'))",
+                rusqlite::params![
+                    worklog_id,
+                    jira_key,
+                    entry.activity_name,
+                    date,
+                    start,
+                    end,
+                    notes,
+                    updated,
+                    uploaded_at,
+                ],
+            )?;
+        }
+    }
     conn.execute("DELETE FROM time_entries WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// An uploaded block that was deleted here, whose worklog may still be in Jira.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedUpload {
+    pub id: i64,
+    /// None = uploaded before worklog ids were stored, so it can't be matched.
+    pub worklog_id: Option<String>,
+    pub jira_key: String,
+    pub activity_name: String,
+    pub date: String,
+    pub start_time: String,
+    pub end_time: String,
+    pub notes: String,
+    /// Jira's `updated` stamp as of the last upload/update (for edit detection).
+    pub jira_updated: String,
+    pub uploaded_at: Option<String>,
+    pub deleted_at: String,
+}
+
+fn row_to_deleted_upload(row: &rusqlite::Row) -> rusqlite::Result<DeletedUpload> {
+    Ok(DeletedUpload {
+        id: row.get(0)?,
+        worklog_id: row.get(1)?,
+        jira_key: row.get(2)?,
+        activity_name: row.get(3)?,
+        date: row.get(4)?,
+        start_time: row.get(5)?,
+        end_time: row.get(6)?,
+        notes: row.get(7)?,
+        jira_updated: row.get(8)?,
+        uploaded_at: row.get(9)?,
+        deleted_at: row.get(10)?,
+    })
+}
+
+const DELETED_UPLOAD_COLUMNS: &str =
+    "id, worklog_id, jira_key, activity_name, date, start_time, end_time, notes, jira_updated, uploaded_at, deleted_at";
+
+pub fn list_deleted_uploads(
+    conn: &Connection,
+    start_date: &str,
+    end_date: &str,
+) -> rusqlite::Result<Vec<DeletedUpload>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {DELETED_UPLOAD_COLUMNS} FROM deleted_uploads
+         WHERE date >= ?1 AND date <= ?2 ORDER BY date, start_time, id"
+    ))?;
+    let rows = stmt.query_map([start_date, end_date], row_to_deleted_upload)?;
+    rows.collect()
+}
+
+pub fn get_deleted_upload(conn: &Connection, id: i64) -> rusqlite::Result<Option<DeletedUpload>> {
+    let mut stmt = conn.prepare(&format!("SELECT {DELETED_UPLOAD_COLUMNS} FROM deleted_uploads WHERE id = ?1"))?;
+    let mut rows = stmt.query_map([id], row_to_deleted_upload)?;
+    rows.next().transpose()
+}
+
+/// Forgets these deleted uploads (their Jira worklogs are left alone).
+pub fn dismiss_deleted_uploads(conn: &Connection, ids: &[i64]) -> rusqlite::Result<()> {
+    for id in ids {
+        conn.execute("DELETE FROM deleted_uploads WHERE id = ?1", [id])?;
+    }
+    Ok(())
+}
+
+/// A block that had been uploaded is back (undo of its delete), so its worklog
+/// is no longer orphaned -- drop the matching `deleted_uploads` row.
+fn forget_deleted_upload_for(conn: &Connection, input: &NewTimeEntry, jira_key: Option<&str>) -> rusqlite::Result<()> {
+    if input.jira_uploaded_at.is_none() {
+        return Ok(());
+    }
+    if let Some(snap) = &input.jira_upload {
+        conn.execute(
+            "DELETE FROM deleted_uploads WHERE worklog_id = ?1 AND jira_key = ?2",
+            rusqlite::params![snap.worklog_id, snap.jira_key],
+        )?;
+    } else if let Some(key) = jira_key {
+        conn.execute(
+            "DELETE FROM deleted_uploads WHERE id = (
+                SELECT id FROM deleted_uploads
+                WHERE worklog_id IS NULL AND jira_key = ?1 AND date = ?2 AND start_time = ?3 AND end_time = ?4
+                ORDER BY id DESC LIMIT 1)",
+            rusqlite::params![key, input.date, input.start_time, input.end_time],
+        )?;
+    }
     Ok(())
 }
 
@@ -334,6 +467,103 @@ mod tests {
             notes: "Quick catch-up".to_string(),
             updated: "2026-11-23T10:05:00.000+0000".to_string(),
         }
+    }
+
+    fn uploaded_entry(conn: &Connection, with_snapshot: bool) -> TimeEntry {
+        let mut input = new_entry(None);
+        input.jira_key = Some("QDM-1".to_string());
+        let e = create_time_entry(conn, &input).unwrap();
+        mark_jira_uploaded(conn, e.id, with_snapshot.then(snapshot).as_ref()).unwrap();
+        get_time_entry(conn, e.id).unwrap()
+    }
+
+    #[test]
+    fn deleting_an_uploaded_block_remembers_its_worklog() {
+        let conn = conn();
+        let e = uploaded_entry(&conn, true);
+        // Move it after uploading: what's in Jira is still the snapshot's time.
+        update_time_entry(
+            &conn,
+            &UpdateTimeEntry {
+                id: e.id,
+                activity_id: None,
+                clear_activity: false,
+                date: "2026-11-24".to_string(),
+                start_time: "13:00".to_string(),
+                end_time: "14:00".to_string(),
+                notes: "Moved".to_string(),
+            },
+        )
+        .unwrap();
+        delete_time_entry(&conn, e.id).unwrap();
+        let rows = list_deleted_uploads(&conn, "2026-11-01", "2026-11-30").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].worklog_id.as_deref(), Some("10042"));
+        assert_eq!(rows[0].date, "2026-11-23");
+        assert_eq!(rows[0].start_time, "09:00");
+        assert_eq!(rows[0].jira_updated, "2026-11-23T10:05:00.000+0000");
+    }
+
+    #[test]
+    fn deleting_a_block_that_was_never_uploaded_remembers_nothing() {
+        let conn = conn();
+        let mut input = new_entry(None);
+        input.jira_key = Some("QDM-1".to_string());
+        let e = create_time_entry(&conn, &input).unwrap();
+        delete_time_entry(&conn, e.id).unwrap();
+        assert!(list_deleted_uploads(&conn, "2026-01-01", "2026-12-31").unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_old_upload_without_a_snapshot_is_remembered_as_unmatched() {
+        let conn = conn();
+        let e = uploaded_entry(&conn, false);
+        delete_time_entry(&conn, e.id).unwrap();
+        let rows = list_deleted_uploads(&conn, "2026-11-01", "2026-11-30").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].worklog_id, None);
+        assert_eq!(rows[0].end_time, "10:00");
+    }
+
+    #[test]
+    fn undoing_the_delete_forgets_the_deleted_upload() {
+        let conn = conn();
+        let e = uploaded_entry(&conn, true);
+        delete_time_entry(&conn, e.id).unwrap();
+        assert_eq!(list_deleted_uploads(&conn, "2026-11-01", "2026-11-30").unwrap().len(), 1);
+        let mut back = new_entry(None);
+        back.jira_key = Some("QDM-1".to_string());
+        back.jira_uploaded_at = e.jira_uploaded_at.clone();
+        back.jira_upload = e.jira_upload.clone();
+        create_time_entry(&conn, &back).unwrap();
+        assert!(list_deleted_uploads(&conn, "2026-11-01", "2026-11-30").unwrap().is_empty());
+    }
+
+    #[test]
+    fn undoing_the_delete_of_an_old_upload_forgets_it_too() {
+        let conn = conn();
+        let e = uploaded_entry(&conn, false);
+        delete_time_entry(&conn, e.id).unwrap();
+        let mut back = new_entry(None);
+        back.jira_key = Some("QDM-1".to_string());
+        back.jira_uploaded_at = e.jira_uploaded_at.clone();
+        create_time_entry(&conn, &back).unwrap();
+        assert!(list_deleted_uploads(&conn, "2026-11-01", "2026-11-30").unwrap().is_empty());
+    }
+
+    #[test]
+    fn dismissing_forgets_without_touching_anything_else() {
+        let conn = conn();
+        let a = uploaded_entry(&conn, true);
+        let b = uploaded_entry(&conn, false);
+        delete_time_entry(&conn, a.id).unwrap();
+        delete_time_entry(&conn, b.id).unwrap();
+        let rows = list_deleted_uploads(&conn, "2026-11-01", "2026-11-30").unwrap();
+        dismiss_deleted_uploads(&conn, &[rows[0].id]).unwrap();
+        let left = list_deleted_uploads(&conn, "2026-11-01", "2026-11-30").unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, rows[1].id);
+        assert!(get_deleted_upload(&conn, rows[0].id).unwrap().is_none());
     }
 
     #[test]

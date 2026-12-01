@@ -18,6 +18,8 @@ export interface Activity {
   color: string;
   jiraProject: string | null;
   issueType: string | null;
+  /** Hidden from the Timesheet/Template lists (Archive and Hide only both set this). */
+  archived: boolean;
 }
 
 export interface NewProject {
@@ -92,4 +94,9 @@ export function updateActivity(input: UpdateActivity): Promise<Activity> {
 
 export function archiveActivity(id: number): Promise<void> {
   return invoke("archive_activity", { id });
+}
+
+/** Brings a hidden Activity back. Local only -- never touches Jira. */
+export function unarchiveActivity(id: number): Promise<void> {
+  return invoke("unarchive_activity", { id });
 }

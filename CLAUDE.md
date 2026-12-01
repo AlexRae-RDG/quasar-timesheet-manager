@@ -54,8 +54,22 @@ Don't wait to be asked, and say in the summary which of these were updated.
   plus a `jira_upload` JSON snapshot (worklog id, ticket, times, notes, Jira's
   `updated`). `update_worklogs` PUTs an existing worklog and is only reached from
   the "Changed since upload" section after a confirmation; `check_worklogs` (GET)
-  detects worklogs edited/deleted in Jira. Nothing ever deletes a Jira worklog.
-  Blocks uploaded before snapshots existed can't be updated.
+  detects worklogs edited/deleted in Jira. Blocks uploaded before snapshots existed
+  can't be updated or removed.
+- **Deleting uploaded blocks**: `calendar::delete_time_entry` writes a `deleted_uploads`
+  row (worklog id + the *uploaded* time from the snapshot) for any block with
+  `jira_uploaded_at`; `create_time_entry` removes it again when undo recreates the block.
+  The Upload window lists them under "Deleted since upload" (unticked). Only
+  `delete_worklogs` (Jira DELETE) removes a worklog, and only for ones the user ticked
+  and confirmed -- `check_deleted_uploads` first warns about ones edited in Jira (default
+  "Keep it in Jira"). Nothing else ever deletes a Jira worklog. Rows without a worklog
+  id (uploaded before snapshots) can't be removed; the user dismisses a note instead.
+- **Archive vs Hide only**: the Edit Activity dialog's `onArchive(closeInJira)` -- Archive
+  closes the Jira ticket (best-effort) then `archive_activity`; Hide only skips the close.
+  Both set `archived = 1`, which only hides it from `list_activities`. Import from Jira has
+  a Hidden tab (`list_all_activities` where `archived`) with Unhide (`unarchive_activity`,
+  local only), and hidden tickets' keys are excluded from its importable lists so they
+  can't be imported twice. Three screens wire archiving: Activities, Calendar, Template.
 - **Jira imports** (`src-tauri/src/qdm.rs`): QDM = Sub-tasks in the QDM project with
   status In Progress / Pipeline / Closed. Accreditation = epics named "Accreditation
   Delivery" -> stories -> your Sub-tasks, plus your Sub-tasks in TISACC, statuses
